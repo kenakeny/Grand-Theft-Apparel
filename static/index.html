@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en" data-type="software">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <title>Hemline — Caption Studio</title>
+  <link rel="stylesheet" href="/static/studio.css">
+  <script type="module" src="/static/studio.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="/" aria-label="Hemline home"><span class="brand-icon" aria-hidden="true">H</span> Hemline</a>
+      <a class="api-link" href="/docs">API docs <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+
+  <main class="wrap" data-enter>
+    <div class="intro">
+      <div>
+        <h1>Caption <em>studio.</em></h1>
+        <p>Turn a product photo and optional catalog details into a caption.</p>
+      </div>
+      <span class="model-status" id="model-status">Checking model</span>
+    </div>
+
+    <form id="studio">
+      <div class="workspace">
+        <section class="photo-panel" aria-labelledby="photo-title">
+          <div class="panel-head">
+            <h2 id="photo-title">Product photo</h2>
+            <button class="text-button" type="button" id="sample">Use sample <span aria-hidden="true">↗</span></button>
+          </div>
+          <label class="photo" id="drop-zone" for="upload">
+            <img id="preview" src="/static/sample.jpg" alt="Sample rust-brown crossbody bag with a brass-tone buckle">
+            <span class="photo-action">↑ &nbsp; Choose photo</span>
+            <input type="file" id="upload" accept="image/jpeg,image/png,image/webp" aria-describedby="formats">
+          </label>
+          <div class="photo-foot">
+            <span id="filename">sample-crossbody.jpg</span>
+            <span id="formats">JPG, PNG, WebP · 8 MiB</span>
+          </div>
+        </section>
+
+        <div class="work-panel">
+          <section class="details" aria-labelledby="details-title">
+            <div class="panel-head">
+              <h2 id="details-title">Catalog details</h2>
+              <span class="muted">Optional</span>
+            </div>
+            <div class="fields">
+              <label>Article type <input name="articleType" maxlength="100" placeholder="e.g. Handbags"></label>
+              <label>Base colour <input name="baseColour" maxlength="100" placeholder="e.g. Brown"></label>
+              <label>Gender <input name="gender" maxlength="100" placeholder="e.g. Unisex"></label>
+              <label>Usage <input name="usage" maxlength="100" placeholder="e.g. Casual"></label>
+            </div>
+            <details>
+              <summary>More catalog fields</summary>
+              <div class="fields extra">
+                <label>Master category <input name="masterCategory" maxlength="100" placeholder="e.g. Accessories"></label>
+                <label>Subcategory <input name="subCategory" maxlength="100" placeholder="e.g. Bags"></label>
+                <label>Season <input name="season" maxlength="100" placeholder="e.g. Fall"></label>
+                <label>Year <input name="year" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="e.g. 2012"></label>
+              </div>
+            </details>
+            <button class="primary" type="submit" id="generate" disabled>Generate caption <span aria-hidden="true">→</span></button>
+            <p class="feedback" id="feedback" role="status" hidden></p>
+          </section>
+
+          <section class="result" aria-labelledby="result-title">
+            <div class="panel-head">
+              <h2 id="result-title">Caption</h2>
+              <button class="text-button" type="button" id="copy">Copy <span aria-hidden="true">↗</span></button>
+            </div>
+            <p class="caption" id="caption" aria-live="polite">Rust-brown crossbody bag with a pebbled finish and brass-tone buckle.</p>
+            <span class="result-meta" id="result-source">Sample caption</span>
+          </section>
+        </div>
+      </div>
+    </form>
+    <footer><a href="https://www.kaggle.com/datasets/paramaggarwal/fashion-product-images-dataset">Fashion Product Images dataset ↗</a></footer>
+  </main>
+</body>
+</html>
