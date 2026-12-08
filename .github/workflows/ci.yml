@@ -1,0 +1,62 @@
+name: Test and publish container
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt httpx==0.28.1
+      - run: python -m unittest discover -s tests -v
+      - run: node --check static/studio.js
+      - name: Build and smoke-test container
+        run: |
+          docker build -t hemline:ci .
+          docker run --rm -d --name hemline-ci -p 127.0.0.1:8000:8000 hemline:ci
+          trap 'docker logs hemline-ci; docker stop hemline-ci' EXIT
+          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8000/healthz
+          curl -fsS http://127.0.0.1:8000/ | grep -F 'Caption <em>studio.</em>'
+          curl -fsS http://127.0.0.1:8000/static/sample.jpg -o /dev/null
+          docker save hemline:ci -o image.tar
+      - uses: actions/upload-artifact@v6
+        if: github.event_name == 'push'
+        with:
+          name: verified-image
+          path: image.tar
+          retention-days: 1
+
+  publish:
+    if: github.event_name == 'push'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: verified-image
+      - name: Publish verified image to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker load -i image.tar
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag hemline:ci "$image:sha-$GITHUB_SHA"
+          docker push "$image:sha-$GITHUB_SHA"
+          tag=latest
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
+          docker tag hemline:ci "$image:$tag"
+          docker push "$image:$tag"
