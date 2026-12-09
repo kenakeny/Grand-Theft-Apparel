@@ -40,6 +40,14 @@ docker run --rm -p 127.0.0.1:8000:8000 -v /absolute/model-bundle:/models:ro -e C
 
 The Experiment 4 intermediate model adapter needs its matching decoder checkpoint, categorical ID maps, reduced token-ID table and special token IDs, GPT-2 tokenizer, and FashionSigLIP encoder. Its image path uses six features in order: global, four quadrants, and product-patch mean. Use the model's own export and inference configuration. Dataset category IDs and reduced vocabulary IDs must match the training run. An adapter should map unseen categories using the model's training-time fallback.
 
+Set `CAPTION_MODELS='{"Early fusion":"early_adapter","Intermediate fusion":"intermediate_adapter"}'` to load several models. The first entry is the default. An adapter can return `(caption, explanation_image)` with an optional PIL image showing an attribution overlay. Use the explanation produced by the model's own method. For Experiment 4, the notebook's revised occlusion or patch-gradient methods are the relevant references.
+
+## Workbench
+
+Choose or drop up to eight images. Catalog details apply to the full queue. Select a model, optionally compare it with another, and open a queue item to inspect its caption, latency and any model-supplied explanation. Export captions and timing as JSON or CSV. A supported browser can capture photos from a camera on HTTPS or localhost. The batch queue and downloads stay in the browser.
+
+The batch queue, comparison, camera workflow and metrics were adapted from [VisionAI](https://github.com/kenakeny/VisionAI).
+
 ## Dataset and API
 
 The [Fashion Product Images dataset](https://www.kaggle.com/datasets/paramaggarwal/fashion-product-images-dataset) joins `styles.csv` rows to `images/<id>.jpg`. Send the image and optionally the row as a JSON string. The API uses `gender`, `masterCategory`, `subCategory`, `articleType`, `baseColour`, `season`, `year`, and `usage`. Blank or missing values become `Unknown`. The target column `productDisplayName` and extra columns are ignored. JPEG, PNG and WebP are supported up to 8 MiB, 20 megapixels, and 8192 pixels on either side.
@@ -50,7 +58,13 @@ curl -F 'image=@data/images/15970.jpg' \
   http://127.0.0.1:8000/api/caption
 ```
 
-`GET /healthz` checks the process, and `GET /api/status` reports whether a caption model is ready. `POST /api/caption` returns `{"caption":"…","model":"…"}` or HTTP 503 if no model is configured. Images are processed locally and the app keeps no upload history.
+`GET /healthz` checks the process, `GET /api/status` reports model readiness, and `GET /api/models` lists loaded models. The `/metrics` endpoint exposes model-run counts and latency to Prometheus. Images are processed in the app's runtime and the app keeps no upload history.
+
+- `POST /api/caption` returns the caption, model, inference time and optional explanation. The `model` form field selects a registered model.
+- `POST /api/batch` accepts one to eight repeated `images` form fields with shared metadata and a model. It validates all images before inference and returns results in upload order. Each image can be up to 4 MP, with a 24 MiB total request limit.
+- `POST /api/compare` accepts one `image` and the model names in `first` and `second`. The response preserves that order.
+
+Inference endpoints return HTTP 503 when no model is configured.
 
 ## CI/CD
 

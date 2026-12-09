@@ -36,7 +36,10 @@ class CaptionTests(unittest.TestCase):
             response = client.post("/api/caption", files=photo_upload(), data={
                 "metadata": '{"baseColour":" Brown ","year":"2012.0","productDisplayName":"Ignored"}',
             })
-        self.assertEqual(response.json(), {"caption": "Brown crossbody bag", "model": "Test fusion"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["caption"], "Brown crossbody bag")
+        self.assertEqual(response.json()["model"], "Test fusion")
+        self.assertGreaterEqual(response.json()["inference_ms"], 0)
         photo, attributes = calls[0]
         self.assertEqual(photo.mode, "RGB")
         self.assertEqual(photo.getpixel((0, 0)), (255, 255, 255))
@@ -56,3 +59,38 @@ class CaptionTests(unittest.TestCase):
             self.assertEqual(client.post("/api/caption", files={"image": ("fake.png", b"fake")}).status_code, 415)
             self.assertEqual(client.post("/api/caption", files=photo_upload(), data={"metadata": "[]"}).status_code, 422)
             self.assertEqual(client.post("/api/caption", headers={"Content-Length": str(FORM_LIMIT + 1)}).status_code, 413)
+
+    def test_batch_order_model_comparison_and_overlay(self):
+        calls = []
+        modules = {}
+        for name in ("first_adapter", "second_adapter"):
+            module = ModuleType(name)
+            def load(label=name):
+                def predict(photo, attributes):
+                    calls.append(label)
+                    return label, photo.copy()
+                return predict
+            module.load = load
+            modules[name] = module
+
+        with (
+            patch.dict(sys.modules, modules),
+            patch.dict(os.environ, CAPTION_MODELS='{"First":"first_adapter","Second":"second_adapter"}'),
+            TestClient(app) as client,
+        ):
+            self.assertEqual(client.get("/api/models").json()["models"], ["First", "Second"])
+            upload = photo_upload()["image"]
+            batch = client.post("/api/batch", files=[
+                ("images", ("one.png", upload[1], upload[2])), ("images", upload),
+            ], data={"model": "Second"})
+            self.assertEqual(batch.status_code, 200)
+            self.assertEqual([row["filename"] for row in batch.json()], ["one.png", "product.png"])
+            self.assertEqual(calls, ["second_adapter", "second_adapter"])
+            bad = client.post("/api/batch", files=[("images", upload), ("images", ("bad.png", b"bad"))])
+            self.assertEqual(bad.status_code, 415)
+            self.assertEqual(len(calls), 2)
+            compare = client.post("/api/compare", files=photo_upload(), data={"first": "First", "second": "Second"})
+            self.assertEqual(compare.status_code, 200)
+            self.assertEqual([row["model"] for row in compare.json()], ["First", "Second"])
+            self.assertTrue(compare.json()[0]["explanation"].startswith("data:image/jpeg;base64,"))
+            self.assertIn("hemline_inferences_total", client.get("/metrics").text)

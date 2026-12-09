@@ -1,3 +1,5 @@
+import base64
+import json
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -5,19 +7,24 @@ from importlib import import_module
 from io import BytesIO
 from pathlib import Path
 from threading import Lock
+from time import perf_counter
 from typing import Annotated
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field, ValidationError, field_validator
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 
 STATIC = Path(__file__).with_name("static")
 MAX_BYTES = 8 * 1024 * 1024
 MAX_PIXELS = 20_000_000
 FORM_LIMIT = MAX_BYTES + 64 * 1024
 IMAGE_FORMATS = ("JPEG", "PNG", "WEBP")
+BATCH_LIMIT = 24 * 1024 * 1024
+INFERENCES = Counter("hemline_inferences", "Caption model runs", ["outcome"])
+LATENCY = Histogram("hemline_inference_seconds", "Time spent running a caption model")
 
 
 class Attributes(BaseModel):
@@ -44,15 +51,32 @@ class Attributes(BaseModel):
 class Caption(BaseModel):
     caption: str
     model: str
+    inference_ms: float | None = None
+    explanation: str | None = None
+
+
+class BatchItem(BaseModel):
+    filename: str
+    prediction: Caption
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     module = os.getenv("CAPTION_MODEL_MODULE", "").strip()
-    app.state.predict = import_module(module).load() if module else None
-    if module and not callable(app.state.predict):
-        raise TypeError("The model module's load() must return a callable.")
-    app.state.model = os.getenv("CAPTION_MODEL_NAME", "").strip() or module
+    configured = json.loads(os.getenv("CAPTION_MODELS", "{}"))
+    if not isinstance(configured, dict) or any(
+        not isinstance(value, str) or not value.strip() or not key.strip() or len(key) > 100
+        for key, value in configured.items()
+    ):
+        raise ValueError("CAPTION_MODELS must map model names to importable modules.")
+    if module:
+        configured.setdefault(os.getenv("CAPTION_MODEL_NAME", "").strip() or module, module)
+    app.state.models = {}
+    for name, path in configured.items():
+        predict = import_module(path).load()
+        if not callable(predict):
+            raise TypeError(f"{path}.load() must return a callable.")
+        app.state.models[name] = predict
     app.state.inference_lock = Lock()
     yield
 
@@ -61,17 +85,35 @@ app = FastAPI(title="Hemline Caption Studio", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
-@app.middleware("http")
-async def limit_upload(request: Request, call_next):
-    if request.method == "POST" and request.url.path.rstrip("/") == "/api/caption":
-        length = request.headers.get("content-length", "")
-        if not length.isascii() or not length.isdecimal():
-            return JSONResponse({"detail": "Content-Length is required."}, status_code=411)
-        if len(length) > 10 or int(length) > FORM_LIMIT:
-            return JSONResponse({"detail": "Upload an image under 8 MiB."}, status_code=413)
-        if "transfer-encoding" in request.headers:
-            return JSONResponse({"detail": "Send a fixed-length upload."}, status_code=400)
-    return await call_next(request)
+class LimitUploads:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        limits = {"/api/caption": FORM_LIMIT, "/api/compare": FORM_LIMIT, "/api/batch": BATCH_LIMIT}
+        if scope["type"] != "http" or scope["method"] != "POST":
+            return await self.app(scope, receive, send)
+        limit = limits.get(scope["path"].rstrip("/"))
+        if limit is None:
+            return await self.app(scope, receive, send)
+        length = Request(scope).headers.get("content-length", "")
+        if length.isascii() and length.isdecimal() and (len(length) > 10 or int(length) > limit):
+            response = JSONResponse({"detail": "The upload exceeds the request size limit."}, status_code=413)
+            return await response(scope, receive, send)
+        size = 0
+
+        async def bounded_receive():
+            nonlocal size
+            message = await receive()
+            size += len(message.get("body", b""))
+            if size > limit:
+                raise HTTPException(413, "The upload exceeds the request size limit.")
+            return message
+
+        return await self.app(scope, bounded_receive, send)
+
+
+app.add_middleware(LimitUploads)
 
 
 @app.get("/", include_in_schema=False)
@@ -86,14 +128,20 @@ def health():
 
 @app.get("/api/status")
 def status():
-    return {"model": app.state.model or None, "ready": app.state.predict is not None}
+    return {"model": next(iter(app.state.models), None), "ready": bool(app.state.models)}
 
 
-@app.post("/api/caption", response_model=Caption)
-def caption(
-    image: Annotated[UploadFile, File(description="JPEG, PNG or WebP up to 8 MiB")],
-    metadata: Annotated[str, Form(max_length=4096, description="Optional JSON object from styles.csv")] = "{}",
-):
+@app.get("/api/models")
+def models():
+    return {"default": next(iter(app.state.models), None), "models": list(app.state.models)}
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    return Response(generate_latest(), headers={"Content-Type": CONTENT_TYPE_LATEST})
+
+
+def parse_attributes(metadata: str):
     try:
         attributes = Attributes.model_validate_json(metadata)
     except ValidationError as exc:
@@ -101,14 +149,17 @@ def caption(
         field = ".".join(map(str, message["loc"]))
         detail = f"{field}: {message['msg']}" if field else message["msg"]
         raise HTTPException(422, detail) from exc
+    return {field: str(value or "").strip() or "Unknown" for field, value in attributes.model_dump().items()}
 
+
+def read_photo(image: UploadFile, max_pixels=MAX_PIXELS):
     data = image.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "Upload an image under 8 MiB.")
     try:
         with Image.open(BytesIO(data), formats=IMAGE_FORMATS) as original:
-            if original.width * original.height > MAX_PIXELS or max(original.size) > 8192:
-                raise HTTPException(413, "Image is too large. Limit: 20 MP and 8192 px per side.")
+            if original.width * original.height > max_pixels or max(original.size) > 8192:
+                raise HTTPException(413, f"Image is too large. Limit: {max_pixels // 1_000_000} MP and 8192 px per side.")
             if getattr(original, "is_animated", False):
                 raise HTTPException(415, "Use a still image.")
             oriented = ImageOps.exif_transpose(original).convert("RGBA")
@@ -116,16 +167,74 @@ def caption(
             photo.paste(oriented, mask=oriented.getchannel("A"))
     except (OSError, ValueError, Image.DecompressionBombError) as exc:
         raise HTTPException(415, "Upload a readable JPEG, PNG or WebP image.") from exc
+    return photo
 
-    if app.state.predict is None:
+
+def select_model(name):
+    if not app.state.models:
         raise HTTPException(503, "No caption model is loaded. The sample caption is available in the studio.")
-    values = {field: str(value or "").strip() or "Unknown" for field, value in attributes.model_dump().items()}
+    name = name or next(iter(app.state.models))
+    if name not in app.state.models:
+        raise HTTPException(404, "The selected caption model is unavailable.")
+    return name
+
+
+def predict(name, photo, values):
+    overlay = None
     try:
-        with app.state.inference_lock:
-            result = app.state.predict(photo, values)
+        with app.state.inference_lock, LATENCY.time():
+            start = perf_counter()
+            result = app.state.models[name](photo, values)
+            elapsed_ms = round((perf_counter() - start) * 1000, 1)
+        if isinstance(result, tuple):
+            result, explanation = result
+            if explanation is not None:
+                explanation.thumbnail((768, 768))
+                buffer = BytesIO()
+                explanation.convert("RGB").save(buffer, format="JPEG", quality=85)
+                overlay = "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
         if not isinstance(result, str) or not result.strip():
             raise ValueError("Model returned an empty or invalid caption.")
     except Exception as exc:
+        INFERENCES.labels("error").inc()
         logging.getLogger(__name__).exception("Caption inference failed")
         raise HTTPException(500, "The model could not generate a caption.") from exc
-    return Caption(caption=result.strip(), model=app.state.model)
+    INFERENCES.labels("success").inc()
+    return Caption(caption=result.strip(), model=name, inference_ms=elapsed_ms, explanation=overlay)
+
+
+Upload = Annotated[UploadFile, File(description="JPEG, PNG or WebP up to 8 MiB")]
+Metadata = Annotated[str, Form(max_length=4096, description="Optional JSON object from styles.csv")]
+ModelName = Annotated[str, Form(max_length=100)]
+
+
+@app.post("/api/caption", response_model=Caption)
+def caption(image: Upload, metadata: Metadata = "{}", model: ModelName = ""):
+    values = parse_attributes(metadata)
+    photo = read_photo(image)
+    return predict(select_model(model), photo, values)
+
+
+@app.post("/api/batch", response_model=list[BatchItem])
+def batch(
+    images: Annotated[list[UploadFile], File(min_length=1, max_length=8)],
+    metadata: Metadata = "{}",
+    model: ModelName = "",
+):
+    name = select_model(model)
+    values = parse_attributes(metadata)
+    photos = [read_photo(image, max_pixels=4_000_000) for image in images]
+    return [
+        BatchItem(filename=image.filename or "Product image", prediction=predict(name, photo, values))
+        for image, photo in zip(images, photos)
+    ]
+
+
+@app.post("/api/compare", response_model=list[Caption])
+def compare(image: Upload, first: ModelName, second: ModelName, metadata: Metadata = "{}"):
+    if not first or not second or first == second:
+        raise HTTPException(422, "Choose two different caption models.")
+    names = (select_model(first), select_model(second))
+    values = parse_attributes(metadata)
+    photo = read_photo(image)
+    return [predict(name, photo.copy(), values.copy()) for name in names]

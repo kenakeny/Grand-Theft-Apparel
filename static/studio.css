@@ -11,7 +11,8 @@
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; color: var(--ink); background: var(--paper); }
 a { color: inherit; }
-button, input { font: inherit; }
+button, input, select { font: inherit; }
+[hidden] { display: none !important; }
 button, summary, .photo { cursor: pointer; }
 button:disabled { cursor: default; }
 :focus-visible { outline: 2px solid #82512d; outline-offset: 3px; }
@@ -51,7 +52,7 @@ h2 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.025em; }
 .muted, .result-meta { color: var(--subtle); font-size: 12px; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 12px; }
 .fields label { display: grid; gap: 5px; font-size: 12px; font-weight: 600; }
-.fields input { width: 100%; min-width: 0; background: #fff; border: 1px solid var(--line); border-radius: 0; padding: 8px 10px; color: var(--ink); font-size: 14px; }
+.fields input, .fields select { width: 100%; min-width: 0; background: #fff; border: 1px solid var(--line); border-radius: 0; padding: 8px 10px; color: var(--ink); font-size: 14px; }
 .fields input::placeholder { color: #66695e; }
 details { margin-top: 12px; font-size: 13px; color: var(--accent); }
 summary { width: fit-content; }
@@ -63,6 +64,18 @@ summary { width: fit-content; }
 .feedback { color: #873918; font-size: 13px; margin: 8px 0 0; }
 .result { border-top: 1px solid var(--line); background: #eef0e7; flex: 1; }
 .caption { font: 400 clamp(25px, 2.4vw, 36px)/1.13 Georgia, serif; letter-spacing: -.04em; margin: 0 0 16px; overflow-wrap: anywhere; }
+.actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.batch-queue, .comparison, .exports { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+.batch-queue p { margin: 0 0 8px; color: var(--subtle); font-size: 13px; }
+.batch-queue ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.batch-queue button { display: flex; justify-content: space-between; gap: 12px; text-align: left; width: 100%; border: 1px solid var(--line); background: var(--white); color: var(--ink); padding: 7px 9px; font-size: 12px; }
+.batch-queue button[aria-current="true"] { border-color: var(--accent); background: #eef0e7; }
+.batch-queue button span:first-child { overflow-wrap: anywhere; }
+.batch-queue button span:last-child { white-space: nowrap; color: var(--subtle); }
+#overlay { margin-left: 10px; }
+dialog { width: min(560px, calc(100% - 32px)); background: var(--white); color: var(--ink); border: 1px solid var(--line); padding: 20px; }
+dialog::backdrop { background: #24251f80; }
+dialog video { display: block; width: 100%; margin-bottom: 12px; background: #24251f; max-height: 55vh; }
 footer { padding: 15px 0 22px; color: var(--subtle); }
 [data-enter] { animation: enter .38s ease-out both; }
 @keyframes enter { from { opacity: 0; transform: translateY(6px); } }

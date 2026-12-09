@@ -31,16 +31,23 @@
         <section class="photo-panel" aria-labelledby="photo-title">
           <div class="panel-head">
             <h2 id="photo-title">Product photo</h2>
-            <button class="text-button" type="button" id="sample">Use sample <span aria-hidden="true">↗</span></button>
+            <div class="actions">
+              <button class="text-button" type="button" id="camera">Camera</button>
+              <button class="text-button" type="button" id="sample">Use sample <span aria-hidden="true">↗</span></button>
+            </div>
           </div>
           <label class="photo" id="drop-zone" for="upload">
             <img id="preview" src="/static/sample.jpg" alt="Sample rust-brown crossbody bag with a brass-tone buckle">
-            <span class="photo-action">↑ &nbsp; Choose photo</span>
-            <input type="file" id="upload" accept="image/jpeg,image/png,image/webp" aria-describedby="formats">
+            <span class="photo-action">↑ &nbsp; Choose photos</span>
+            <input type="file" id="upload" multiple accept="image/jpeg,image/png,image/webp" aria-describedby="formats">
           </label>
           <div class="photo-foot">
             <span id="filename">sample-crossbody.jpg</span>
-            <span id="formats">JPG, PNG, WebP · 8 MiB</span>
+            <span id="formats">Up to 8 · JPG, PNG, WebP</span>
+          </div>
+          <div id="batch-queue" class="batch-queue" hidden>
+            <p id="batch-summary" role="status"></p>
+            <ol id="batch-items" aria-label="Photos in batch"></ol>
           </div>
         </section>
 
@@ -65,6 +72,10 @@
                 <label>Year <input name="year" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="e.g. 2012"></label>
               </div>
             </details>
+            <div id="model-controls" class="fields extra" hidden>
+              <label>Caption model <select id="model"></select></label>
+              <label id="compare-control" hidden>Compare with <select id="compare"></select></label>
+            </div>
             <button class="primary" type="submit" id="generate" disabled>Generate caption <span aria-hidden="true">→</span></button>
             <p class="feedback" id="feedback" role="status" hidden></p>
           </section>
@@ -76,11 +87,28 @@
             </div>
             <p class="caption" id="caption" aria-live="polite">Rust-brown crossbody bag with a pebbled finish and brass-tone buckle.</p>
             <span class="result-meta" id="result-source">Sample caption</span>
+            <button class="text-button" type="button" id="overlay" aria-pressed="false" hidden>Show explanation</button>
+            <article id="comparison" class="comparison" hidden>
+              <p class="caption" id="comparison-caption"></p>
+              <span class="result-meta" id="comparison-source"></span>
+            </article>
+            <div class="actions exports" id="exports" hidden>
+              <button class="text-button" type="button" id="export-json">Export JSON ↓</button>
+              <button class="text-button" type="button" id="export-csv">Export CSV ↓</button>
+            </div>
           </section>
         </div>
       </div>
     </form>
     <footer><a href="https://www.kaggle.com/datasets/paramaggarwal/fashion-product-images-dataset">Fashion Product Images dataset ↗</a></footer>
   </main>
+  <dialog id="camera-dialog" aria-labelledby="camera-title">
+    <div class="panel-head"><h2 id="camera-title">Capture a product photo</h2></div>
+    <video autoplay muted playsinline></video>
+    <div class="actions">
+      <button type="button" class="text-button" id="camera-close">Close</button>
+      <button type="button" class="text-button" id="camera-capture" disabled>Take photo</button>
+    </div>
+  </dialog>
 </body>
 </html>

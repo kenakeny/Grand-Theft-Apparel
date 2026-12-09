@@ -1,70 +1,126 @@
-const form = document.querySelector("#studio");
-const upload = document.querySelector("#upload");
-const zone = document.querySelector("#drop-zone");
-const preview = document.querySelector("#preview");
-const generate = document.querySelector("#generate");
-const copy = document.querySelector("#copy");
-const sample = document.querySelector("#sample");
-const caption = document.querySelector("#caption");
-const source = document.querySelector("#result-source");
-const feedback = document.querySelector("#feedback");
-const modelStatus = document.querySelector("#model-status");
+const $ = selector => document.querySelector(selector);
+const form = $("#studio");
+const upload = $("#upload");
+const zone = $("#drop-zone");
+const preview = $("#preview");
+const generate = $("#generate");
+const copy = $("#copy");
+const sample = $("#sample");
+const caption = $("#caption");
+const source = $("#result-source");
+const feedback = $("#feedback");
+const modelStatus = $("#model-status");
+const model = $("#model");
+const compare = $("#compare");
+const overlay = $("#overlay");
+const camera = $("#camera");
+const dialog = $("#camera-dialog");
+const video = dialog.querySelector("video");
+const capture = $("#camera-capture");
 const sampleUrl = preview.getAttribute("src");
+const sampleAlt = preview.alt;
 const sampleCaption = caption.textContent;
 const sampleAttributes = {articleType: "Handbags", baseColour: "Brown", usage: "Casual"};
 const accepted = ["image/jpeg", "image/png", "image/webp"];
-let file;
-let objectUrl;
+let items = [];
+let selected = 0;
 let ready = false;
 let busy = false;
+let modelNames = [];
 
 function message(text = "") {
   feedback.textContent = text;
   feedback.hidden = !text;
 }
 
-function result(text, label = "") {
-  caption.textContent = text || "Your caption will appear here.";
-  source.textContent = label;
-  copy.disabled = !text;
+function render() {
+  const item = items[selected];
+  const [primary, secondary] = item.results;
+  const showingOverlay = !!(primary?.explanation && item.overlay);
+  const url = showingOverlay ? primary.explanation : item.url;
+  if (preview.getAttribute("src") !== url) preview.src = url;
+  preview.alt = showingOverlay ? "Model explanation overlay" : item.file ? "Uploaded product photo" : sampleAlt;
+  $("#filename").textContent = item.name;
+  caption.textContent = primary?.caption ?? "Your caption will appear here.";
+  source.textContent = primary ? predictionLabel(primary) : "";
+  copy.disabled = !primary;
   copy.firstChild.textContent = "Copy ";
+  overlay.hidden = !primary?.explanation;
+  overlay.textContent = showingOverlay ? "Show original" : "Show explanation";
+  overlay.setAttribute("aria-pressed", String(showingOverlay));
+  $("#comparison").hidden = !secondary;
+  $("#comparison-caption").textContent = secondary?.caption ?? "";
+  $("#comparison-source").textContent = secondary ? predictionLabel(secondary) : "";
+  $("#exports").hidden = !items.some(row => row.results.some(result => result.inference_ms != null));
+  $("#batch-queue").hidden = items.length < 2;
+  const completed = items.filter(row => row.results.length).length;
+  const failed = items.filter(row => row.error).length;
+  $("#batch-summary").textContent = completed + " of " + items.length + " captioned" + (failed ? " · " + failed + " failed" : "");
+  const queue = $("#batch-items");
+  if (queue.children.length !== items.length) {
+    queue.replaceChildren(...items.map((row, index) => {
+      const li = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      const name = document.createElement("span");
+      const state = document.createElement("span");
+      button.append(name, state);
+      button.addEventListener("click", () => {
+        selected = index;
+        message(items[selected].error || "");
+        render();
+      });
+      li.append(button);
+      return li;
+    }));
+  }
+  items.forEach((row, index) => {
+    const button = queue.children[index].firstElementChild;
+    button.children[0].textContent = row.name;
+    button.children[1].textContent = row.error ? "Failed" : row.results.length ? "Ready" : row.running ? "Running" : "Queued";
+    button.setAttribute("aria-current", String(index === selected));
+  });
 }
 
-function showPhoto(url, name, alt) {
-  if (objectUrl) URL.revokeObjectURL(objectUrl);
-  objectUrl = file ? url : null;
-  preview.src = url;
-  preview.alt = alt;
-  document.querySelector("#filename").textContent = name;
+function predictionLabel(result) {
+  return result.model + (result.inference_ms == null ? "" : " · " + result.inference_ms + " ms");
+}
+
+function replaceItems(next) {
+  for (const item of items) if (item.file) URL.revokeObjectURL(item.url);
+  items = next;
+  selected = 0;
+  $("#batch-items").replaceChildren();
+  render();
+  syncing(false);
 }
 
 function loadSample() {
   if (busy) return;
-  file = undefined;
-  form.reset();
-  for (const [key, value] of Object.entries(sampleAttributes)) form.elements[key].value = value;
-  showPhoto(sampleUrl, "sample-crossbody.jpg", "Sample rust-brown crossbody bag with a brass-tone buckle");
-  result(sampleCaption, "Sample caption");
+  for (const input of form.querySelectorAll("input[name]")) input.value = sampleAttributes[input.name] ?? "";
+  replaceItems([{url: sampleUrl, name: "sample-crossbody.jpg", results: [{caption: sampleCaption, model: "Sample caption"}]}]);
   message();
 }
 
-function selectFile(candidate) {
-  if (!candidate || busy) return;
-  if ((candidate.type && !accepted.includes(candidate.type)) || candidate.size > 8 * 1024 * 1024 || !candidate.size) {
-    message("Choose a non-empty JPG, PNG or WebP up to 8 MiB.");
+function selectFiles(files) {
+  if (!files.length || busy) return;
+  if (files.length > 8) {
+    message("Choose up to eight product photos.");
     return;
   }
-  form.reset();
-  file = candidate;
-  showPhoto(URL.createObjectURL(file), file.name, "Uploaded product photo");
-  result("");
+  if (files.some(file => (file.type && !accepted.includes(file.type)) || file.size > 8 * 1024 * 1024 || !file.size)) {
+    message("Choose non-empty JPG, PNG or WebP photos up to 8 MiB each.");
+    return;
+  }
+  for (const input of form.querySelectorAll("input[name]")) input.value = "";
+  replaceItems(files.map(file => ({file, url: URL.createObjectURL(file), name: file.name, results: []})));
   message(ready ? "" : "A local model is required to caption uploads.");
 }
 
 upload.addEventListener("change", () => {
-  const candidate = upload.files[0];
+  const files = [...upload.files];
   upload.value = "";
-  selectFile(candidate);
+  selectFiles(files);
 });
 sample.addEventListener("click", loadSample);
 zone.addEventListener("dragover", event => {
@@ -75,19 +131,54 @@ zone.addEventListener("dragleave", () => zone.classList.remove("dragging"));
 zone.addEventListener("drop", event => {
   event.preventDefault();
   zone.classList.remove("dragging");
-  selectFile(event.dataTransfer.files[0]);
+  selectFiles([...event.dataTransfer.files]);
 });
+
+function resetResults() {
+  for (const item of items) Object.assign(item, {results: [], error: "", overlay: false});
+  render();
+}
+
 form.addEventListener("input", event => {
-  if (event.target !== upload) result("");
+  if (event.target.matches("input[name]")) resetResults();
+});
+model.addEventListener("change", () => {
+  const previous = compare.value;
+  compare.replaceChildren(new Option("Off", ""), ...modelNames.filter(name => name !== model.value).map(name => new Option(name)));
+  if (previous !== model.value && modelNames.includes(previous)) compare.value = previous;
+  resetResults();
+});
+compare.addEventListener("change", resetResults);
+overlay.addEventListener("click", () => {
+  items[selected].overlay = !items[selected].overlay;
+  render();
 });
 
 function syncing(active) {
   busy = active;
   generate.disabled = active || !ready;
-  generate.firstChild.textContent = active ? "Generating… " : "Generate caption ";
-  sample.disabled = active;
-  for (const input of form.querySelectorAll("input")) input.disabled = active;
+  generate.firstChild.textContent = active ? "Generating… " : items.length > 1 ? "Generate batch " : "Generate caption ";
+  for (const control of form.querySelectorAll("input, select, #sample, #camera")) control.disabled = active;
   form.setAttribute("aria-busy", String(active));
+}
+
+async function runCaption(item, attributes) {
+  const body = new FormData();
+  if (item.file) body.append("image", item.file);
+  else {
+    const photo = await fetch(sampleUrl);
+    if (!photo.ok) throw new Error("The sample photo is unavailable.");
+    body.append("image", await photo.blob(), item.name);
+  }
+  body.append("metadata", JSON.stringify(attributes));
+  if (compare.value) {
+    body.append("first", model.value);
+    body.append("second", compare.value);
+  } else body.append("model", model.value);
+  const response = await fetch(compare.value ? "/api/compare" : "/api/caption", {method: "POST", body});
+  const data = await response.json();
+  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check the photo and catalog details.");
+  return Array.isArray(data) ? data : [data];
 }
 
 form.addEventListener("submit", async event => {
@@ -95,22 +186,22 @@ form.addEventListener("submit", async event => {
   if (busy || !ready) return;
   const attributes = Object.fromEntries([...new FormData(form)].filter(([, value]) => value.trim()));
   syncing(true);
+  resetResults();
   message();
   try {
-    const body = new FormData();
-    if (file) body.append("image", file);
-    else {
-      const photo = await fetch(sampleUrl);
-      if (!photo.ok) throw new Error("The sample photo is unavailable.");
-      body.append("image", await photo.blob(), "sample-crossbody.jpg");
+    for (const item of items) {
+      item.running = true;
+      render();
+      try {
+        item.results = await runCaption(item, attributes);
+      } catch (error) {
+        item.error = error.message || "Caption generation failed.";
+      } finally {
+        item.running = false;
+        render();
+      }
     }
-    body.append("metadata", JSON.stringify(attributes));
-    const response = await fetch("/api/caption", {method: "POST", body});
-    const data = await response.json();
-    if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check the image and catalog details.");
-    result(data.caption, data.model);
-  } catch (error) {
-    message(error.message || "Caption generation failed. Try again.");
+    message(items[selected].error || "");
   } finally {
     syncing(false);
   }
@@ -125,15 +216,76 @@ copy.addEventListener("click", async () => {
   }
 });
 
+function exportResults(format) {
+  const rows = items.flatMap((row, index) => row.results.map(({explanation, ...result}) => ({
+    position: index + 1, filename: row.name, ...result,
+  })));
+  const fields = ["position", "filename", "model", "caption", "inference_ms"];
+  const quote = value => {
+    let field = String(value ?? "");
+    if (/^[\s]*[=+\-@]/.test(field) || /^[\t\r\n]/.test(field)) field = "'" + field;
+    return '"' + field.replaceAll('"', '""') + '"';
+  };
+  const content = format === "json" ? JSON.stringify(rows, null, 2)
+    : [fields.join(","), ...rows.map(row => fields.map(field => quote(row[field])).join(","))].join("\r\n");
+  const url = URL.createObjectURL(new Blob([content], {type: format === "json" ? "application/json" : "text/csv;charset=utf-8"}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "hemline-captions." + format;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+$("#export-json").addEventListener("click", () => exportResults("json"));
+$("#export-csv").addEventListener("click", () => exportResults("csv"));
+
+camera.addEventListener("click", async () => {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    message("Camera capture needs HTTPS or localhost and a supported browser.");
+    return;
+  }
+  capture.disabled = true;
+  dialog.showModal();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: "environment"}}, audio: false});
+    if (dialog.open) video.srcObject = stream;
+    else stream.getTracks().forEach(track => track.stop());
+  } catch {
+    if (dialog.open) dialog.close();
+    message("Camera unavailable. Check camera permissions or choose a photo.");
+  }
+});
+video.addEventListener("loadeddata", () => { capture.disabled = false; });
+$("#camera-close").addEventListener("click", () => dialog.close());
+dialog.addEventListener("close", () => {
+  video.srcObject?.getTracks().forEach(track => track.stop());
+  video.srcObject = null;
+});
+capture.addEventListener("click", () => {
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext("2d").drawImage(video, 0, 0);
+  canvas.toBlob(blob => {
+    if (blob) selectFiles([new File([blob], "camera-product.jpg", {type: "image/jpeg"})]);
+    dialog.close();
+  }, "image/jpeg", .9);
+});
+
 loadSample();
 try {
-  const response = await fetch("/api/status");
+  const response = await fetch("/api/models");
   if (!response.ok) throw new Error();
-  const status = await response.json();
-  ready = status.ready;
+  const registry = await response.json();
+  modelNames = registry.models;
+  ready = !!modelNames.length;
+  model.replaceChildren(...modelNames.map(name => new Option(name)));
+  model.value = registry.default ?? "";
+  compare.replaceChildren(new Option("Off", ""), ...modelNames.slice(1).map(name => new Option(name)));
+  $("#model-controls").hidden = !ready;
+  $("#compare-control").hidden = modelNames.length < 2;
   modelStatus.dataset.ready = String(ready);
-  modelStatus.textContent = ready ? status.model + " ready" : "Sample mode · model offline";
-  if (file && ready) message();
+  modelStatus.textContent = ready ? modelNames.length + (modelNames.length === 1 ? " model ready" : " models ready") : "Sample mode · model offline";
+  if (items[selected].file && ready) message();
   syncing(false);
 } catch {
   modelStatus.textContent = "API unavailable";
