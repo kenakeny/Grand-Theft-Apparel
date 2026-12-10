@@ -1,9 +1,15 @@
+FROM ghcr.io/astral-sh/uv:0.11.19 AS uv
+FROM python:3.12-slim AS dependencies
+COPY --from=uv /uv /bin/uv
+WORKDIR /build
+COPY pyproject.toml uv.lock ./
+RUN uv export --locked --no-dev --no-emit-project --output-file /runtime.txt
+
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/models
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN --mount=type=bind,from=dependencies,source=/runtime.txt,target=/runtime.txt pip install --no-cache-dir -r /runtime.txt
 COPY app.py .
 COPY static/ static/
 

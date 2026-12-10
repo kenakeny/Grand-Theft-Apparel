@@ -1,0 +1,18 @@
+[project]
+name = "hemline-studio"
+version = "0.1.0"
+requires-python = "==3.12.*"
+dependencies = [
+    "fastapi==0.136.3",
+    "pillow==12.2.0",
+    "prometheus-client==0.26.0",
+    "python-multipart==0.0.32",
+    "uvicorn==0.40.0",
+]
+
+[dependency-groups]
+dev = ["httpx==0.28.1"]
+cloud = ["fastapi-cli>=0.0.16", "fastapi-cloud-cli>=0.9,<1"]
+
+[tool.fastapi]
+entrypoint = "app:app"

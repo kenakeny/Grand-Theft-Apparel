@@ -2,6 +2,7 @@ name: Test and publish container
 
 on:
   pull_request:
+  workflow_dispatch:
   push:
     branches: [main]
     tags: ["v*"]
@@ -14,12 +15,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e
         with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install -r requirements.txt httpx==0.28.1
-      - run: python -m unittest discover -s tests -v
+          version: "0.11.19"
+          enable-cache: true
+      - run: uv run --locked python -m unittest discover -s tests -v
       - run: node --check static/studio.js
       - name: Build and smoke-test container
         run: |
@@ -29,7 +29,9 @@ jobs:
           curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8000/healthz
           curl -fsS http://127.0.0.1:8000/ | grep -F 'Caption <em>studio.</em>'
           curl -fsS http://127.0.0.1:8000/static/sample.jpg -o /dev/null
-          docker save hemline:ci -o image.tar
+      - name: Save verified image
+        if: github.event_name == 'push'
+        run: docker save hemline:ci -o image.tar
       - uses: actions/upload-artifact@v6
         if: github.event_name == 'push'
         with:
@@ -60,3 +62,23 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
           docker tag hemline:ci "$image:$tag"
           docker push "$image:$tag"
+
+  deploy_cloud:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: fastapi-cloud
+    concurrency: fastapi-cloud
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e
+        with:
+          version: "0.11.19"
+      - name: Deploy to FastAPI Cloud
+        env:
+          FASTAPI_CLOUD_TOKEN: ${{ secrets.FASTAPI_CLOUD_TOKEN }}
+          FASTAPI_CLOUD_APP_ID: ${{ secrets.FASTAPI_CLOUD_APP_ID }}
+        run: |
+          : "${FASTAPI_CLOUD_TOKEN:?Configure the FASTAPI_CLOUD_TOKEN secret}"
+          : "${FASTAPI_CLOUD_APP_ID:?Configure the FASTAPI_CLOUD_APP_ID secret}"
+          uv run --locked --no-dev --group cloud fastapi deploy

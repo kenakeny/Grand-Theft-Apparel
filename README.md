@@ -10,12 +10,11 @@ docker compose up --build
 
 Open [the studio](http://127.0.0.1:8000) or [the interactive API docs](http://127.0.0.1:8000/docs).
 
-For local development with Python 3.12:
+For local development with uv and Python 3.12:
 
 ```sh
-python -m pip install -r requirements.txt httpx==0.28.1
-python -m unittest discover -s tests -v
-python -m uvicorn app:app
+uv run --locked python -m unittest discover -s tests -v
+uv run --locked python -m uvicorn app:app
 ```
 
 ## Connect your model
@@ -69,3 +68,15 @@ Inference endpoints return HTTP 503 when no model is configured.
 ## CI/CD
 
 GitHub Actions runs API tests, checks the browser script, and builds and smoke-tests the container on pull requests, pushes to `main`, and `v*` tags. After a successful push build, it publishes the verified image to `ghcr.io/<owner>/<repo>` with an immutable-by-convention commit tag and either `latest` on main or the pushed version tag. GHCR is the delivery target. For deployment, run the image on your host with access control and mount your model bundle there.
+
+## FastAPI Cloud
+
+The app declares the `app:app` entry point and pins Python 3.12 in `pyproject.toml`. The same `uv.lock` drives Cloud, CI and Docker. Static files are served by FastAPI and deploy with the Python source.
+
+```sh
+uv run --locked --no-dev --group cloud fastapi deploy
+```
+
+The first deploy uses your FastAPI Cloud account and starts in sample mode. For a repeatable GitHub deployment, create a deploy token for the app, set `FASTAPI_CLOUD_TOKEN` and `FASTAPI_CLOUD_APP_ID` in the repository's `fastapi-cloud` environment secrets, then manually run the **Test and publish container** workflow on `main`. The Cloud job runs after verification. [FastAPI Cloud deploy tokens](https://fastapicloud.com/docs/advanced-features/deploy-tokens/)
+
+For hosted inference, include the adapter as importable application code, declare its runtime dependencies and update the lockfile. Arrange for the adapter to read or download the matching artifacts from private storage at startup. Supply storage credentials and `CAPTION_MODELS` via Cloud environment settings. Model files and local secrets are excluded from the deployment package. Check model startup memory and latency against the selected instance size before enabling inference on the public endpoint. [FastAPI Cloud instance sizes](https://fastapicloud.com/docs/advanced-features/instance-sizes/)
