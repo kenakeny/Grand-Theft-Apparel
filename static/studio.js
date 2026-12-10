@@ -13,6 +13,7 @@ const modelStatus = $("#model-status");
 const model = $("#model");
 const compare = $("#compare");
 const overlay = $("#overlay");
+const comparisonOverlay = $("#comparison-overlay");
 const camera = $("#camera");
 const dialog = $("#camera-dialog");
 const video = dialog.querySelector("video");
@@ -36,23 +37,27 @@ function message(text = "") {
 function render() {
   const item = items[selected];
   const [primary, secondary] = item.results;
-  const showingOverlay = !!(primary?.explanation && item.overlay);
-  const url = showingOverlay ? primary.explanation : item.url;
+  const explanation = item.results[item.overlay]?.explanation;
+  const url = explanation || item.url;
   if (preview.getAttribute("src") !== url) preview.src = url;
-  preview.alt = showingOverlay ? "Model explanation overlay" : item.file ? "Uploaded product photo" : sampleAlt;
+  preview.alt = explanation ? "Model explanation overlay" : item.file ? "Uploaded product photo" : sampleAlt;
   $("#filename").textContent = item.name;
   caption.textContent = primary?.caption ?? "Your caption will appear here.";
   source.textContent = primary ? predictionLabel(primary) : "";
   copy.disabled = !primary;
   copy.firstChild.textContent = "Copy ";
-  overlay.hidden = !primary?.explanation;
-  overlay.textContent = showingOverlay ? "Show original" : "Show explanation";
-  overlay.setAttribute("aria-pressed", String(showingOverlay));
+  [overlay, comparisonOverlay].forEach((button, index) => {
+    const showing = item.overlay === index;
+    button.hidden = !item.results[index]?.explanation;
+    button.textContent = showing ? "Show original" : "Show explanation";
+    button.setAttribute("aria-pressed", String(showing));
+  });
   $("#comparison").hidden = !secondary;
   $("#comparison-caption").textContent = secondary?.caption ?? "";
   $("#comparison-source").textContent = secondary ? predictionLabel(secondary) : "";
   $("#exports").hidden = !items.some(row => row.results.some(result => result.inference_ms != null));
   $("#batch-queue").hidden = items.length < 2;
+  $("#details-scope").textContent = items.length > 1 ? "Optional · shared by batch" : "Optional";
   const completed = items.filter(row => row.results.length).length;
   const failed = items.filter(row => row.error).length;
   $("#batch-summary").textContent = completed + " of " + items.length + " captioned" + (failed ? " · " + failed + " failed" : "");
@@ -135,7 +140,7 @@ zone.addEventListener("drop", event => {
 });
 
 function resetResults() {
-  for (const item of items) Object.assign(item, {results: [], error: "", overlay: false});
+  for (const item of items) Object.assign(item, {results: [], error: "", overlay: null});
   render();
 }
 
@@ -149,9 +154,12 @@ model.addEventListener("change", () => {
   resetResults();
 });
 compare.addEventListener("change", resetResults);
-overlay.addEventListener("click", () => {
-  items[selected].overlay = !items[selected].overlay;
-  render();
+[overlay, comparisonOverlay].forEach((button, index) => {
+  button.addEventListener("click", () => {
+    const item = items[selected];
+    item.overlay = item.overlay === index ? null : index;
+    render();
+  });
 });
 
 function syncing(active) {

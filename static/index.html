@@ -55,7 +55,7 @@
           <section class="details" aria-labelledby="details-title">
             <div class="panel-head">
               <h2 id="details-title">Catalog details</h2>
-              <span class="muted">Optional</span>
+              <span class="muted" id="details-scope">Optional</span>
             </div>
             <div class="fields">
               <label>Article type <input name="articleType" maxlength="100" placeholder="e.g. Handbags"></label>
@@ -91,6 +91,7 @@
             <article id="comparison" class="comparison" hidden>
               <p class="caption" id="comparison-caption"></p>
               <span class="result-meta" id="comparison-source"></span>
+              <button class="text-button" type="button" id="comparison-overlay" aria-pressed="false" hidden>Show explanation</button>
             </article>
             <div class="actions exports" id="exports" hidden>
               <button class="text-button" type="button" id="export-json">Export JSON ↓</button>

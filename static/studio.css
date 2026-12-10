@@ -72,7 +72,7 @@ summary { width: fit-content; }
 .batch-queue button[aria-current="true"] { border-color: var(--accent); background: #eef0e7; }
 .batch-queue button span:first-child { overflow-wrap: anywhere; }
 .batch-queue button span:last-child { white-space: nowrap; color: var(--subtle); }
-#overlay { margin-left: 10px; }
+#overlay, #comparison-overlay { margin-left: 10px; }
 dialog { width: min(560px, calc(100% - 32px)); background: var(--white); color: var(--ink); border: 1px solid var(--line); padding: 20px; }
 dialog::backdrop { background: #24251f80; }
 dialog video { display: block; width: 100%; margin-bottom: 12px; background: #24251f; max-height: 55vh; }
