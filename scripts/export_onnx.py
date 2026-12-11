@@ -27,6 +27,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 CNN_DIR = REPO_ROOT / "fashion-cnn-phase2"
+CNN_MODELS_DIR = REPO_ROOT / "models" / "CNN-LSTM"
 DATA_DIR = REPO_ROOT / "data"
 CKPT_DIR = REPO_ROOT / "checkpoints"
 OUT_DIR = REPO_ROOT / "onnx_models"
@@ -139,7 +140,9 @@ def export_early_cnn() -> None:
     vocab = json.loads((CNN_DIR / "vocabulary.json").read_text(encoding="utf-8"))
     vocab_size = len(vocab["tokens"])
     model = EarlyFusionExport(vocab_size=vocab_size).eval()
-    sd = torch.load(CNN_DIR / "early_fusion.pt", map_location="cpu", weights_only=True)
+    ckpt_path = CNN_MODELS_DIR / "early_fusion.pt" if (CNN_MODELS_DIR / "early_fusion.pt").is_file() else CNN_DIR / "early_fusion.pt"
+    print(f"Loading Early CNN weights from {ckpt_path}")
+    sd = torch.load(ckpt_path, map_location="cpu", weights_only=True)
     model.load_state_dict(sd, strict=True)
 
     dummy_img = torch.randn(2, 2048)
@@ -171,6 +174,72 @@ def export_early_cnn() -> None:
     diff2 = float(np.abs(ref2 - got2).max())
     print(f"Saved {out_path.name} ({_size_mb(out_path):.2f} MB) | max_abs_diff={max(diff, diff2):.2e}")
     assert max(diff, diff2) < 1e-4, f"Early CNN parity failed: {diff}, {diff2}"
+
+
+# ---------------------------------------------------------------------------
+# 2b. Intermediate CNN Fusion Decoder (Concatenation of LSTM + ReLU(img_project))
+# ---------------------------------------------------------------------------
+class IntermediateCNNExport(nn.Module):
+    def __init__(self, vocab_size: int, image_dim: int = 2048, embed_dim: int = 256, lstm_units: int = 256) -> None:
+        super().__init__()
+        self.img_project = nn.Linear(image_dim, embed_dim)
+        self.embedding = nn.Embedding(vocab_size, embed_dim, padding_idx=PAD)
+        self.text_lstm = nn.LSTM(embed_dim, lstm_units, batch_first=True)
+        self.head = nn.Sequential(
+            nn.Linear(lstm_units + embed_dim, embed_dim),
+            nn.ReLU(),
+            nn.Dropout(0.3),
+            nn.Linear(embed_dim, vocab_size),
+        )
+
+    def forward(self, img: torch.Tensor, seq: torch.Tensor) -> torch.Tensor:
+        img_emb = F.relu(self.img_project(img))
+        txt_out, _ = self.text_lstm(self.embedding(seq))
+        img_exp = img_emb.unsqueeze(1).expand(-1, txt_out.size(1), -1)
+        fused = torch.cat([txt_out, img_exp], dim=-1)
+        return self.head(fused)[:, -1, :]
+
+
+def export_intermediate_cnn() -> None:
+    print("\n=== Exporting intermediate_cnn_decoder.onnx ===")
+    vocab = json.loads((CNN_DIR / "vocabulary.json").read_text(encoding="utf-8"))
+    vocab_size = len(vocab["tokens"])
+    ckpt_path = CNN_MODELS_DIR / "intermediate_fusion.pt"
+    if not ckpt_path.is_file():
+        raise FileNotFoundError(f"Missing Intermediate CNN checkpoint: {ckpt_path}")
+    print(f"Loading Intermediate CNN weights from {ckpt_path}")
+    model = IntermediateCNNExport(vocab_size=vocab_size).eval()
+    sd = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+    model.load_state_dict(sd, strict=True)
+
+    dummy_img = torch.randn(2, 2048)
+    dummy_seq = torch.tensor([[1, 10, 20], [1, 5, 15]], dtype=torch.long)
+    out_path = OUT_DIR / "intermediate_cnn_decoder.onnx"
+    with torch.inference_mode():
+        ref = model(dummy_img, dummy_seq).numpy()
+        _export_single_file(
+            model,
+            (dummy_img, dummy_seq),
+            out_path,
+            input_names=["img_vec", "seq"],
+            output_names=["next_logits"],
+            dynamic_axes={
+                "img_vec": {0: "batch"},
+                "seq": {0: "batch", 1: "steps"},
+                "next_logits": {0: "batch"},
+            },
+        )
+    sess = ort.InferenceSession(str(out_path), providers=["CPUExecutionProvider"])
+    got = sess.run(["next_logits"], {"img_vec": dummy_img.numpy(), "seq": dummy_seq.numpy()})[0]
+    diff = float(np.abs(ref - got).max())
+    test_img = torch.randn(1, 2048)
+    test_seq = torch.tensor([[1, 4, 9, 12, 30]], dtype=torch.long)
+    with torch.inference_mode():
+        ref2 = model(test_img, test_seq).numpy()
+    got2 = sess.run(["next_logits"], {"img_vec": test_img.numpy(), "seq": test_seq.numpy()})[0]
+    diff2 = float(np.abs(ref2 - got2).max())
+    print(f"Saved {out_path.name} ({_size_mb(out_path):.2f} MB) | max_abs_diff={max(diff, diff2):.2e}")
+    assert max(diff, diff2) < 1e-4, f"Intermediate CNN parity failed: {diff}, {diff2}"
 
 
 # ---------------------------------------------------------------------------
@@ -221,21 +290,33 @@ class LateCNNFusionExport(nn.Module):
 
 def export_late_cnn() -> None:
     print("\n=== Exporting late_cnn_decoder.onnx ===")
-    vocab = json.loads((CNN_DIR / "vocabulary.json").read_text(encoding="utf-8"))
-    settings = json.loads((CNN_DIR / "caption_settings.json").read_text(encoding="utf-8"))
-    vocab_size = len(vocab["tokens"])
-    max_words = int(vocab["max_words"])
-    image_weight = float(settings.get("image_weight", 0.75))
+    bundle_path = CNN_MODELS_DIR / "late_expert.pt"
+    if bundle_path.is_file():
+        print(f"Loading Late CNN bundle from {bundle_path}")
+        bundle = torch.load(bundle_path, map_location="cpu", weights_only=True)
+        vocab_size = len(bundle["vocabulary"]["tokens"])
+        max_words = int(bundle["vocabulary"]["max_words"])
+        image_weight = float(bundle.get("image_weight", 0.65))
+        img_expert = ImageExpert(vocab_size=vocab_size, max_words=max_words).eval()
+        lang_expert = LanguageExpert(vocab_size=vocab_size).eval()
+        model = LateCNNFusionExport(img_expert, lang_expert, image_weight=image_weight).eval()
+        model.load_state_dict(bundle["model_state_dict"], strict=True)
+    else:
+        vocab = json.loads((CNN_DIR / "vocabulary.json").read_text(encoding="utf-8"))
+        settings = json.loads((CNN_DIR / "caption_settings.json").read_text(encoding="utf-8"))
+        vocab_size = len(vocab["tokens"])
+        max_words = int(vocab["max_words"])
+        image_weight = float(settings.get("image_weight", 0.75))
 
-    img_expert = ImageExpert(vocab_size=vocab_size, max_words=max_words).eval()
-    img_expert.load_state_dict(
-        torch.load(CNN_DIR / "resnet_image.pt", map_location="cpu", weights_only=True), strict=True
-    )
-    lang_expert = LanguageExpert(vocab_size=vocab_size).eval()
-    lang_expert.load_state_dict(
-        torch.load(CNN_DIR / "lstm_text.pt", map_location="cpu", weights_only=True), strict=True
-    )
-    model = LateCNNFusionExport(img_expert, lang_expert, image_weight=image_weight).eval()
+        img_expert = ImageExpert(vocab_size=vocab_size, max_words=max_words).eval()
+        img_expert.load_state_dict(
+            torch.load(CNN_DIR / "resnet_image.pt", map_location="cpu", weights_only=True), strict=True
+        )
+        lang_expert = LanguageExpert(vocab_size=vocab_size).eval()
+        lang_expert.load_state_dict(
+            torch.load(CNN_DIR / "lstm_text.pt", map_location="cpu", weights_only=True), strict=True
+        )
+        model = LateCNNFusionExport(img_expert, lang_expert, image_weight=image_weight).eval()
 
     dummy_img = torch.randn(3, 2048)
     dummy_seq = torch.tensor([[1, 10, 20], [1, 5, 15], [1, 7, 8]], dtype=torch.long)
@@ -674,14 +755,15 @@ def main() -> None:
     parser.add_argument(
         "--only",
         nargs="+",
-        choices=["resnet", "early_cnn", "late_cnn", "late_vit", "intermediate_vit", "siglip"],
-        default=["resnet", "early_cnn", "late_cnn", "late_vit", "intermediate_vit", "siglip"],
+        choices=["resnet", "early_cnn", "intermediate_cnn", "late_cnn", "late_vit", "intermediate_vit", "siglip"],
+        default=["resnet", "early_cnn", "intermediate_cnn", "late_cnn", "late_vit", "intermediate_vit", "siglip"],
     )
     args = parser.parse_args()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     runners = {
         "resnet": export_resnet,
         "early_cnn": export_early_cnn,
+        "intermediate_cnn": export_intermediate_cnn,
         "late_cnn": export_late_cnn,
         "late_vit": export_late_vit,
         "intermediate_vit": export_intermediate_vit,

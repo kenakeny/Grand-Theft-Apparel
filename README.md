@@ -6,7 +6,7 @@
 
 **FastAPI · React 19 · Vite · ONNX Runtime · FashionSigLIP · ResNet50 · Docker · Cloud Run**
 
-*A multimodal fashion catalog workbench that takes product photos and optional catalog metadata, runs four pure-ONNX fusion models head-to-head or in batches, and serves them with zero PyTorch at runtime.*
+*A multimodal fashion catalog workbench that takes product photos and optional catalog metadata, runs five pure-ONNX fusion models head-to-head or in batches, and serves them with zero PyTorch at runtime.*
 
 [Features](#-features) · [Architecture](#-architecture) · [Getting Started](#-getting-started) · [Studio](#-vice-vogue-studio) · [Models & ONNX](#-models--onnx-pipeline) · [API](#-api-reference) · [Deployment](#%EF%B8%8F-deployment) · [Testing](#-testing--verification)
 
@@ -18,9 +18,9 @@
 
 We give Vice Vogue a garment photo (JPEG, PNG, WebP, or AVIF) and whatever catalog attributes we have from `styles.csv` (`gender`, `masterCategory`, `subCategory`, `articleType`, `baseColour`, `season`, `year`, `usage`), and it generates a product display caption ready for a fashion catalog.
 
-The main comparison is across four multimodal fusion architectures — **Intermediate ViT Fusion** (3-seed GPT-2 + gated cross-attention), **Late ViT Fusion** (2-layer Transformer), **Early CNN Fusion** (ResNet50 + single-stream LSTM), and **Late CNN Fusion** (weighted ImageExpert + LanguageExpert LSTM blend). All four models and both visual backbones are exported to ONNX (`642.8 MB` total) and served purely via **`onnxruntime` + `numpy` + `tokenizers` + `pillow`** with zero PyTorch imported at runtime.
+The main comparison is across five multimodal fusion architectures — **Intermediate ViT Fusion** (3-seed GPT-2 + gated cross-attention), **Late ViT Fusion** (2-layer Transformer), **Early CNN Fusion** (ResNet50 + additive LSTM), **Intermediate CNN Fusion** (ResNet50 + concatenated LSTM), and **Late CNN Fusion** (0.65 ImageExpert + 0.35 LanguageExpert LSTM blend). All five models and both visual backbones are exported to ONNX (`652.9 MB` total) and served purely via **`onnxruntime` + `numpy` + `tokenizers` + `pillow`** with zero PyTorch imported at runtime.
 
-Live 4-model ONNX Cloud Run studio: **[gtapparelcaption-416332134000.africa-south1.run.app](https://gtapparelcaption-416332134000.africa-south1.run.app/)** · FastAPI Cloud lightweight demo: **[grand-theft-apparel.fastapicloud.dev](https://grand-theft-apparel.fastapicloud.dev/)**
+Live 5-model ONNX Cloud Run studio: **[gtapparelcaption-416332134000.africa-south1.run.app](https://gtapparelcaption-416332134000.africa-south1.run.app/)** · FastAPI Cloud lightweight demo: **[grand-theft-apparel.fastapicloud.dev](https://grand-theft-apparel.fastapicloud.dev/)**
 
 ## ✨ Features
 
@@ -33,7 +33,7 @@ Live 4-model ONNX Cloud Run studio: **[gtapparelcaption-416332134000.africa-sout
 | **Telemetry & Gamification** | Inline SVG **Latency Pulse** chart, **Catalog Signal & Token Match** coverage ring, and `localStorage`-persisted **Session XP**, **Editor Rank**, **Style Streak**, and **Model Leaderboard** |
 | **XAI Atelier (Explainability)** | Pure-ONNX visual attribution inspector (`Overlay` / `Original` / `Side-by-Side`, live `0%–100%` heatmap opacity slider, perceptual attribution scale), word-level **Token & Catalog Attribution** pills, and active **Model Transparency** card |
 | **Visual Backbones (ONNX)** | Shared `fashion_siglip_visual.int8.onnx` (89.6 MB INT8, 5-view + foreground-pooled patch tokens) and `resnet50_encoder.onnx` (89.6 MB FP32) |
-| **Caption Decoders (ONNX)** | 4 pure-`onnxruntime` loaders in `caption_models/`: `Intermediate ViT Fusion`, `Late ViT Fusion`, `Early CNN Fusion`, and `Late CNN Fusion` |
+| **Caption Decoders (ONNX)** | 5 pure-`onnxruntime` loaders in `caption_models/`: `Intermediate ViT Fusion`, `Late ViT Fusion`, `Early CNN Fusion`, `Intermediate CNN Fusion`, and `Late CNN Fusion` |
 | **Image Validation** | Still **JPEG, PNG, WebP, or AVIF** (native Pillow 12.2 support); EXIF auto-orient, alpha compositing onto white, size/pixel bounds, and streaming upload-limit middleware |
 | **Observability** | `/healthz`, `/api/status`, `/api/models`, and Prometheus `/metrics` (`hemline_inferences`, `hemline_inference_seconds`) |
 | **Cloud Hosting** | BuildKit-free multi-stage `Dockerfile` for **Google Cloud Run** (`$PORT`, `--proxy-headers`, `Cache-Control`, non-root `USER 10001:10001`), `docker compose`, and lean **FastAPI Cloud** deployment |
@@ -135,14 +135,15 @@ All session telemetry (**Latency Pulse**, **Catalog Signal**, **XP / Editor Rank
 
 ## 🧠 Models & ONNX Pipeline
 
-All four captioning models and both shared visual encoders live in `onnx_models/` (**642.8 MB total**, down from ~2.66 GB in PyTorch FP32) and run with zero PyTorch at serving time:
+All five captioning models and both shared visual encoders live in `onnx_models/` (**652.9 MB total**, down from ~2.67 GB in PyTorch FP32) and run with zero PyTorch at serving time:
 
 | Display Name | Loader Module | Visual Encoder | Decoder Artifact(s) | Decoding |
 | --- | --- | --- | --- | --- |
 | **Intermediate ViT Fusion** | `caption_models.intermediate_vit` | `fashion_siglip_visual.int8.onnx` (89.6 MB) | `intermediate_vit_s{42,43,44}.int8.onnx` (3 × 134.3 MB = **402.8 MB**, KV-cached INT8) | Beam 3, `lp=1.0`, 3-seed ensemble |
 | **Late ViT Fusion** | `caption_models.late_vit` | `fashion_siglip_visual.int8.onnx` (89.6 MB) | `late_vit.int8.onnx` (**34.5 MB**, 2-layer Transformer INT8) | Greedy (`beam=1, lp=0.0`) |
-| **Early CNN Fusion** | `caption_models.early_cnn` | `resnet50_encoder.onnx` (89.6 MB) | `early_cnn_decoder.onnx` (**9.9 MB**, LSTM FP32) | Greedy (`beam=1, lp=0.7`) |
-| **Late CNN Fusion** | `caption_models.late_cnn` | `resnet50_encoder.onnx` (89.6 MB) | `late_cnn_decoder.onnx` (**16.5 MB**, 0.75 ImageExpert + 0.25 LanguageExpert FP32) | Beam 3, `lp=0.7` |
+| **Early CNN Fusion** | `caption_models.early_cnn` | `resnet50_encoder.onnx` (89.6 MB) | `early_cnn_decoder.onnx` (**9.9 MB**, additive LSTM FP32) | Greedy (`beam=1, lp=0.7`) |
+| **Intermediate CNN Fusion** | `caption_models.intermediate_cnn` | `resnet50_encoder.onnx` (89.6 MB) | `intermediate_cnn_decoder.onnx` (**10.1 MB**, concat LSTM FP32) | Greedy (`beam=1, lp=0.7`) |
+| **Late CNN Fusion** | `caption_models.late_cnn` | `resnet50_encoder.onnx` (89.6 MB) | `late_cnn_decoder.onnx` (**16.5 MB**, 0.65 ImageExpert + 0.35 LanguageExpert FP32) | Beam 5, `lp=1.0` |
 
 **Visual preprocessing**:
 - **ViT models**: Foreground product crop (`RGB < 245`, +8% margin on white square) → `448×448` → 5 `224×224` views (`[global, TL, TR, BL, BR]`, `mean=0.5, std=0.5`) + foreground-pooled patch tokens (`frac > 0.02`) = `6 × 768` visual tokens.

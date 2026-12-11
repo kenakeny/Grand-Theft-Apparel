@@ -9,6 +9,7 @@ iot-vit-audit-work/
 .virtual_documents/
 fashion-cnn-phase2/
 checkpoints/
+models/
 onnx_models/
 caption_models/
 scripts/

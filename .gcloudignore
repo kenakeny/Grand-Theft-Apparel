@@ -11,6 +11,7 @@ __pycache__/
 .env
 node_modules/
 checkpoints/
+models/
 onnx_models/
 data/
 iot-vit-audit-work/

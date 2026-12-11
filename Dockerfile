@@ -19,7 +19,7 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app:/models \
     PORT=8000 \
-    CAPTION_MODELS='{"Intermediate ViT Fusion":"caption_models.intermediate_vit","Late ViT Fusion":"caption_models.late_vit","Early CNN Fusion":"caption_models.early_cnn","Late CNN Fusion":"caption_models.late_cnn"}'
+    CAPTION_MODELS='{"Intermediate ViT Fusion":"caption_models.intermediate_vit","Late ViT Fusion":"caption_models.late_vit","Early CNN Fusion":"caption_models.early_cnn","Intermediate CNN Fusion":"caption_models.intermediate_cnn","Late CNN Fusion":"caption_models.late_cnn"}'
 
 WORKDIR /app
 COPY --from=dependencies /runtime.txt /tmp/runtime.txt

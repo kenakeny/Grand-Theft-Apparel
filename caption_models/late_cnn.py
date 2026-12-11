@@ -20,9 +20,9 @@ def load():
     """Load ONNX ResNet50 + Late CNN Fusion decoder and return app.py predict callable."""
     get_resnet_session()
     decoder = create_ort_session(ONNX_DIR / "late_cnn_decoder.onnx")
-    dec_cfg = load_cnn_settings().get("decoding", {}).get("Late fusion", {})
-    beam_width = int(dec_cfg.get("beam_width", 3))
-    length_penalty = float(dec_cfg.get("length_penalty", 0.7))
+    # Updated late_expert.pt bundle metadata: image_weight=0.65, beam_width=5, length_penalty=1.0
+    beam_width = 5
+    length_penalty = 1.0
 
     def step_fn(img_batch, seq_batch):
         return decoder.run(["next_log_probs"], {"img_vec": img_batch, "seq": seq_batch})[0]

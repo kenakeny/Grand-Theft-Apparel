@@ -61,7 +61,7 @@ from caption_models.vit_common import (
 )
 
 VIT_MODEL_NAMES = {"Intermediate ViT Fusion", "Late ViT Fusion"}
-CNN_MODEL_NAMES = {"Early CNN Fusion", "Late CNN Fusion"}
+CNN_MODEL_NAMES = {"Early CNN Fusion", "Intermediate CNN Fusion", "Late CNN Fusion"}
 VISUAL_TOKEN_META = [
     ("global", "Global"),
     ("tl", "Tile 1 (TL)"),
@@ -151,6 +151,11 @@ def _get_intermediate_s42_session():
 @lru_cache(maxsize=1)
 def _get_early_cnn_session():
     return create_cnn_session(CNN_ONNX_DIR / "early_cnn_decoder.onnx")
+
+
+@lru_cache(maxsize=1)
+def _get_intermediate_cnn_session():
+    return create_cnn_session(CNN_ONNX_DIR / "intermediate_cnn_decoder.onnx")
 
 
 @lru_cache(maxsize=1)
@@ -485,11 +490,19 @@ def _run_cnn_deep_xai(model_name: str, photo: Image.Image) -> dict[str, Any]:
     t0 = perf_counter()
     resnet = get_resnet_session()
     is_late = model_name == "Late CNN Fusion"
-    decoder = _get_late_cnn_session() if is_late else _get_early_cnn_session()
+    is_inter = model_name == "Intermediate CNN Fusion"
+    if is_late:
+        decoder = _get_late_cnn_session()
+        beam_width, length_penalty = 5, 1.0
+    elif is_inter:
+        decoder = _get_intermediate_cnn_session()
+        beam_width, length_penalty = 1, 0.7
+    else:
+        decoder = _get_early_cnn_session()
+        settings = load_cnn_settings().get("decoding", {}).get("Early fusion", {})
+        beam_width = int(settings.get("beam_width", 1))
+        length_penalty = float(settings.get("length_penalty", 0.7))
     out_name = "next_log_probs" if is_late else "next_logits"
-    settings = load_cnn_settings().get("decoding", {}).get("Late fusion" if is_late else "Early fusion", {})
-    beam_width = int(settings.get("beam_width", 3 if is_late else 1))
-    length_penalty = float(settings.get("length_penalty", 0.7))
     tokens, _ = load_cnn_vocab()
     word2idx = {tok: i for i, tok in enumerate(tokens)}
 
