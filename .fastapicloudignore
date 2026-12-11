@@ -3,3 +3,5 @@ tests/
 Dockerfile
 compose.yaml
 .dockerignore
+docs/
+iot-vit-audit-work/
