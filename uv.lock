@@ -190,6 +190,7 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "fastapi" },
+    { name = "fastapi-cli" },
     { name = "pillow" },
     { name = "prometheus-client" },
     { name = "python-multipart" },
@@ -198,7 +199,6 @@ dependencies = [
 
 [package.dev-dependencies]
 cloud = [
-    { name = "fastapi-cli" },
     { name = "fastapi-cloud-cli" },
 ]
 dev = [
@@ -208,6 +208,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = "==0.136.3" },
+    { name = "fastapi-cli", specifier = ">=0.0.16" },
     { name = "pillow", specifier = "==12.2.0" },
     { name = "prometheus-client", specifier = "==0.26.0" },
     { name = "python-multipart", specifier = "==0.0.32" },
@@ -215,10 +216,7 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-cloud = [
-    { name = "fastapi-cli", specifier = ">=0.0.16" },
-    { name = "fastapi-cloud-cli", specifier = ">=0.9,<1" },
-]
+cloud = [{ name = "fastapi-cloud-cli", specifier = ">=0.9,<1" }]
 dev = [{ name = "httpx", specifier = "==0.28.1" }]
 
 [[package]]
