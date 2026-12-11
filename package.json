@@ -1,15 +1,19 @@
 {
   "name": "vice-vogue-studio",
   "private": true,
+  "type": "module",
   "scripts": {
-    "build": "esbuild frontend/studio.jsx --bundle --minify --jsx=automatic --outfile=static/studio.bundle.js",
-    "watch": "npm run build -- --watch"
+    "dev": "vite",
+    "clean:assets": "node -e \"import('node:fs').then(fs => fs.rmSync('static/assets', { recursive: true, force: true }))\"",
+    "build": "npm run clean:assets && vite build",
+    "preview": "vite preview"
   },
   "dependencies": {
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.2"
   }
 }

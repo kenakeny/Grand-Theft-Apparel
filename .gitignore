@@ -231,6 +231,14 @@ __pycache__/
 .fastapicloud
 models/
 data/
+onnx_models/
+checkpoints/
+iot-vit-audit-work/
+.virtual_documents/
+diagrams/
+fashion-cnn-phase2/*
+!fashion-cnn-phase2/vocabulary.json
+!fashion-cnn-phase2/caption_settings.json
 *.pt
 *.pth
 *.safetensors

@@ -11,10 +11,10 @@ from PIL import Image
 from app import FORM_LIMIT, app
 
 
-def photo_upload():
+def photo_upload(image_format="PNG", filename="product.png", mime="image/png"):
     photo = BytesIO()
-    Image.new("RGBA", (12, 8), (0, 0, 0, 0)).save(photo, format="PNG")
-    return {"image": ("product.png", photo.getvalue(), "image/png")}
+    Image.new("RGBA", (12, 8), (0, 0, 0, 0)).save(photo, format=image_format)
+    return {"image": (filename, photo.getvalue(), mime)}
 
 
 class CaptionTests(unittest.TestCase):
@@ -54,7 +54,7 @@ class CaptionTests(unittest.TestCase):
             self.assertEqual(client.get("/healthz").json(), {"status": "ok"})
             self.assertEqual(client.get("/api/status").json(), {"ready": False, "model": None})
             self.assertIn('id="root"', client.get("/").text)
-            self.assertEqual(client.get("/static/sample.jpg").status_code, 200)
+            self.assertEqual(client.get("/static/vice-vogue.png").status_code, 200)
             self.assertEqual(client.post("/api/caption", files=photo_upload()).status_code, 503)
             self.assertEqual(client.post("/api/caption", files={"image": ("fake.png", b"fake")}).status_code, 415)
             self.assertEqual(client.post("/api/caption", files=photo_upload(), data={"metadata": "[]"}).status_code, 422)
@@ -94,3 +94,21 @@ class CaptionTests(unittest.TestCase):
             self.assertEqual([row["model"] for row in compare.json()], ["First", "Second"])
             self.assertTrue(compare.json()[0]["explanation"].startswith("data:image/jpeg;base64,"))
             self.assertIn("hemline_inferences_total", client.get("/metrics").text)
+
+    def test_avif_upload_succeeds(self):
+        def predict(photo, attributes):
+            return f"AVIF {photo.mode} {photo.size[0]}x{photo.size[1]}"
+
+        model = ModuleType("test_avif_model")
+        model.load = lambda: predict
+        with (
+            patch.dict(sys.modules, {model.__name__: model}),
+            patch.dict(os.environ, CAPTION_MODEL_MODULE=model.__name__, CAPTION_MODEL_NAME="AVIF test"),
+            TestClient(app) as client,
+        ):
+            response = client.post(
+                "/api/caption",
+                files=photo_upload(image_format="AVIF", filename="look.avif", mime="image/avif"),
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["caption"], "AVIF RGB 12x8")

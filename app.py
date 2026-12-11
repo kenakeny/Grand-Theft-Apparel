@@ -21,7 +21,7 @@ STATIC = Path(__file__).with_name("static")
 MAX_BYTES = 8 * 1024 * 1024
 MAX_PIXELS = 20_000_000
 FORM_LIMIT = MAX_BYTES + 64 * 1024
-IMAGE_FORMATS = ("JPEG", "PNG", "WEBP")
+IMAGE_FORMATS = ("JPEG", "PNG", "WEBP", "AVIF")
 BATCH_LIMIT = 24 * 1024 * 1024
 INFERENCES = Counter("hemline_inferences", "Caption model runs", ["outcome"])
 LATENCY = Histogram("hemline_inference_seconds", "Time spent running a caption model")
@@ -81,8 +81,17 @@ async def lifespan(app: FastAPI):
     yield
 
 
+class CachedStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        normalized = path.replace("\\", "/").lstrip("/")
+        if response.status_code == 200 and normalized.startswith("assets/"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
 app = FastAPI(title="Hemline Caption Studio", lifespan=lifespan)
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+app.mount("/static", CachedStaticFiles(directory=STATIC), name="static")
 
 
 class LimitUploads:
@@ -118,7 +127,12 @@ app.add_middleware(LimitUploads)
 
 @app.get("/", include_in_schema=False)
 def studio():
-    return FileResponse(STATIC / "index.html")
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return FileResponse(STATIC / "favicon.svg", media_type="image/svg+xml")
 
 
 @app.get("/healthz")
@@ -166,13 +180,13 @@ def read_photo(image: UploadFile, max_pixels=MAX_PIXELS):
             photo = Image.new("RGB", oriented.size, "white")
             photo.paste(oriented, mask=oriented.getchannel("A"))
     except (OSError, ValueError, Image.DecompressionBombError) as exc:
-        raise HTTPException(415, "Upload a readable JPEG, PNG or WebP image.") from exc
+        raise HTTPException(415, "Upload a readable JPEG, PNG, WebP or AVIF image.") from exc
     return photo
 
 
 def select_model(name):
     if not app.state.models:
-        raise HTTPException(503, "No caption model is loaded. The sample caption is available in the studio.")
+        raise HTTPException(503, "No caption model is loaded.")
     name = name or next(iter(app.state.models))
     if name not in app.state.models:
         raise HTTPException(404, "The selected caption model is unavailable.")
@@ -203,7 +217,7 @@ def predict(name, photo, values):
     return Caption(caption=result.strip(), model=name, inference_ms=elapsed_ms, explanation=overlay)
 
 
-Upload = Annotated[UploadFile, File(description="JPEG, PNG or WebP up to 8 MiB")]
+Upload = Annotated[UploadFile, File(description="JPEG, PNG, WebP or AVIF up to 8 MiB")]
 Metadata = Annotated[str, Form(max_length=4096, description="Optional JSON object from styles.csv")]
 ModelName = Annotated[str, Form(max_length=100)]
 

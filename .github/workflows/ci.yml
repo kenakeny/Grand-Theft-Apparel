@@ -22,13 +22,20 @@ jobs:
       - run: uv run --locked python -m unittest discover -s tests -v
       - name: Build and smoke-test container
         run: |
+          mkdir -p onnx_models data/tokenizer
+          touch data/config.json data/tokenizer/tokenizer.json
           docker build -t hemline:ci .
-          docker run --rm -d --name hemline-ci -p 127.0.0.1:8000:8000 hemline:ci
+          docker run --rm -d --name hemline-ci -p 127.0.0.1:8000:8000 -e CAPTION_MODELS='{}' hemline:ci
           trap 'docker logs hemline-ci; docker stop hemline-ci' EXIT
           curl --retry 15 --retry-all-errors --retry-delay 1 --max-time 3 -fsS http://127.0.0.1:8000/healthz
-          curl -fsS http://127.0.0.1:8000/ | grep -F 'id="root"'
-          curl -fsS http://127.0.0.1:8000/static/studio.bundle.js -o /dev/null
-          curl -fsS http://127.0.0.1:8000/static/sample.jpg -o /dev/null
+          index_html=$(curl -fsS http://127.0.0.1:8000/)
+          printf '%s' "$index_html" | grep -F 'id="root"'
+          bundle_js=$(printf '%s' "$index_html" | grep -oE '/static/assets/index-[^"]+\.js' | head -n1)
+          bundle_css=$(printf '%s' "$index_html" | grep -oE '/static/assets/index-[^"]+\.css' | head -n1)
+          test -n "$bundle_js" && test -n "$bundle_css"
+          curl -fsS "http://127.0.0.1:8000${bundle_js}" -o /dev/null
+          curl -fsS "http://127.0.0.1:8000${bundle_css}" -o /dev/null
+          curl -fsS http://127.0.0.1:8000/static/vice-vogue.png -o /dev/null
       - name: Save verified image
         if: github.event_name == 'push'
         run: docker save hemline:ci -o image.tar

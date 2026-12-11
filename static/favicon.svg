@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="sunset" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FFB088" />
+      <stop offset="35%" stop-color="#F48FB1" />
+      <stop offset="70%" stop-color="#C5B4F0" />
+      <stop offset="100%" stop-color="#86D9C4" />
+    </linearGradient>
+    <clipPath id="tile">
+      <rect x="4" y="4" width="52" height="52" rx="8" />
+    </clipPath>
+  </defs>
+  <rect x="8" y="8" width="52" height="52" rx="8" fill="#F48FB1" />
+  <rect x="4" y="4" width="52" height="52" rx="8" fill="#1E152A" />
+  <g clip-path="url(#tile)">
+    <rect x="4" y="51" width="52" height="5" fill="url(#sunset)" />
+  </g>
+  <text
+    x="31.5"
+    y="39.5"
+    text-anchor="middle"
+    font-family="Georgia, 'Times New Roman', serif"
+    font-weight="700"
+    font-size="28"
+    letter-spacing="-2.5"
+    fill="#FFB088"
+    opacity="0.7"
+  >VV</text>
+  <text
+    x="30"
+    y="38"
+    text-anchor="middle"
+    font-family="Georgia, 'Times New Roman', serif"
+    font-weight="700"
+    font-size="28"
+    letter-spacing="-2.5"
+    fill="#FFFDFC"
+  >VV</text>
+</svg>
