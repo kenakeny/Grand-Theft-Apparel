@@ -20,7 +20,7 @@ We give Vice Vogue a garment photo (JPEG, PNG, WebP, or AVIF) and whatever catal
 
 The main comparison is across four multimodal fusion architectures — **Intermediate ViT Fusion** (3-seed GPT-2 + gated cross-attention), **Late ViT Fusion** (2-layer Transformer), **Early CNN Fusion** (ResNet50 + single-stream LSTM), and **Late CNN Fusion** (weighted ImageExpert + LanguageExpert LSTM blend). All four models and both visual backbones are exported to ONNX (`642.8 MB` total) and served purely via **`onnxruntime` + `numpy` + `tokenizers` + `pillow`** with zero PyTorch imported at runtime.
 
-Live frontend & API demo: **[grand-theft-apparel.fastapicloud.dev](https://grand-theft-apparel.fastapicloud.dev/)**
+Live 4-model ONNX Cloud Run studio: **[gtapparelcaption-416332134000.africa-south1.run.app](https://gtapparelcaption-416332134000.africa-south1.run.app/)** · FastAPI Cloud lightweight demo: **[grand-theft-apparel.fastapicloud.dev](https://grand-theft-apparel.fastapicloud.dev/)**
 
 ## ✨ Features
 
@@ -31,6 +31,7 @@ Live frontend & API demo: **[grand-theft-apparel.fastapicloud.dev](https://grand
 | **Model Runway Duel** | Head-to-head comparison (`POST /api/compare`) of two distinct models with side-by-side editorial proof cards, inline SVG **Latency Delta** bar chart, and **Crown Editorial Pick** voting |
 | **Batch Shoot Queue** | Multi-image queue (`POST /api/batch`, 1–8 photos) with thumbnail previews, per-item status, throughput summary, and **CSV / JSON export** (with CSV formula-injection escaping) |
 | **Telemetry & Gamification** | Inline SVG **Latency Pulse** chart, **Catalog Signal & Token Match** coverage ring, and `localStorage`-persisted **Session XP**, **Editor Rank**, **Style Streak**, and **Model Leaderboard** |
+| **XAI Atelier (Explainability)** | Pure-ONNX visual attribution inspector (`Overlay` / `Original` / `Side-by-Side`, live `0%–100%` heatmap opacity slider, perceptual attribution scale), word-level **Token & Catalog Attribution** pills, and active **Model Transparency** card |
 | **Visual Backbones (ONNX)** | Shared `fashion_siglip_visual.int8.onnx` (89.6 MB INT8, 5-view + foreground-pooled patch tokens) and `resnet50_encoder.onnx` (89.6 MB FP32) |
 | **Caption Decoders (ONNX)** | 4 pure-`onnxruntime` loaders in `caption_models/`: `Intermediate ViT Fusion`, `Late ViT Fusion`, `Early CNN Fusion`, and `Late CNN Fusion` |
 | **Image Validation** | Still **JPEG, PNG, WebP, or AVIF** (native Pillow 12.2 support); EXIF auto-orient, alpha compositing onto white, size/pixel bounds, and streaming upload-limit middleware |
@@ -176,7 +177,8 @@ Any importable Python module exposing `load() -> Callable[[PIL.Image, dict], str
 | `GET` | `/healthz` | Liveness probe (`{"status": "ok"}`) |
 | `GET` | `/api/status` | Default model and readiness (`{"model": ..., "ready": ...}`) |
 | `GET` | `/api/models` | Default model and list of registered model names |
-| `POST` | `/api/caption` | Single-image inference (`image`, optional `metadata` JSON, optional `model`) |
+| `POST` | `/api/caption` | Single-image inference (`image`, optional `metadata` JSON, optional `model`) returning caption, `inference_ms`, and instant visual `explanation` |
+| `POST` | `/api/xai` | Deep XAI attribution (`image`, optional `metadata` JSON, optional `model`) returning multi-map spatial heatmaps, visual token importance, per-word confidence, and ablation diagnostics |
 | `POST` | `/api/compare` | Dual-model comparison (`image`, `first`, `second`, optional `metadata` JSON) |
 | `POST` | `/api/batch` | Batch inference (`images` 1–8 files, optional `metadata` JSON, optional `model`) |
 | `GET` | `/metrics` | Prometheus metrics (`hemline_inferences`, `hemline_inference_seconds`) |
@@ -197,19 +199,24 @@ curl -F 'image=@look.avif' \
 
 ## ☁️ Deployment
 
-### Google Cloud Run (Full 4-Model ONNX Hosting)
+### Google Cloud Run (Full 4-Model ONNX Hosting via GCS FUSE)
 
-`Dockerfile` uses a multi-stage Node 22 + Python 3.12 build with **classic Docker syntax only** (no BuildKit-only `--mount` flags, so `gcr.io/cloud-builders/docker` builds cleanly). It compiles the Vite bundle, installs only lean runtime packages (`fastapi`, `uvicorn`, `pillow`, `onnxruntime`, `numpy`, `tokenizers` — zero PyTorch), bundles all 4 ONNX models (`onnx_models/`) + `caption_models/`, runs as non-root `USER 10001:10001`, respects `$PORT` (default `8000`, including in `HEALTHCHECK`), and starts Uvicorn with `exec` and `--proxy-headers --forwarded-allow-ips='*'`.
+`Dockerfile` uses a lean multi-stage Node 22 + Python 3.12 build with **classic Docker syntax only** (no BuildKit-only `--mount` flags). It compiles the Vite bundle, installs only lean runtime packages (`fastapi`, `uvicorn`, `pillow`, `onnxruntime`, `numpy`, `tokenizers` — zero PyTorch), runs as non-root `USER 10001:10001`, respects `$PORT` (default `8000`, including in `HEALTHCHECK`), and starts Uvicorn with `exec` and `--proxy-headers --forwarded-allow-ips='*'`.
 
-`.dockerignore` uses a strict allowlist so `checkpoints/`, `data/*.npy`, `fashion-cnn-phase2/*.pt`, `node_modules/`, `.venv/`, and `tests/` are never sent to the build context.
+Instead of baking 643 MB of ONNX weights into the Docker image, Cloud Run mounts `gs://devpostagent-hemline-models` read-only at `/app/model_store` via **Cloud Storage FUSE** (`--execution-environment=gen2`) and sets `MODEL_STORE_DIR=/app/model_store`. Both `.dockerignore` and `.gcloudignore` exclude `onnx_models/`, `data/`, `checkpoints/`, `node_modules/`, `.venv/`, and `tests/`, so builds stay fast and work directly from GitHub.
 
 ```bash
-gcloud run deploy grand-theft-apparel \
+gcloud run deploy gtapparelcaption \
   --source . \
-  --region us-central1 \
-  --memory 4Gi \
-  --cpu 2 \
-  --allow-unauthenticated
+  --project devpostagent \
+  --region africa-south1 \
+  --execution-environment=gen2 \
+  --memory=4Gi \
+  --cpu=2 \
+  --allow-unauthenticated \
+  --add-volume=name=models,type=cloud-storage,bucket=devpostagent-hemline-models,readonly=true \
+  --add-volume-mount=volume=models,mount-path=/app/model_store \
+  --set-env-vars=MODEL_STORE_DIR=/app/model_store
 ```
 
 ### Docker Compose
@@ -218,7 +225,7 @@ gcloud run deploy grand-theft-apparel \
 docker compose up --build
 ```
 
-Builds and runs the 4-model ONNX container locally at [http://127.0.0.1:8000/](http://127.0.0.1:8000/).
+Builds the lean image and mounts local `./onnx_models` and `./data` read-only at `/app/model_store` (`MODEL_STORE_DIR=/app/model_store`) on [http://127.0.0.1:8000/](http://127.0.0.1:8000/).
 
 ### FastAPI Cloud (Lightweight Frontend & API Demo)
 
@@ -232,9 +239,13 @@ uv run --group cloud fastapi deploy
 
 Because the 4 ONNX models total ~643 MB, `.fastapicloudignore` excludes `onnx_models/`, `caption_models/`, `scripts/`, `data/`, `checkpoints/`, `frontend/`, and `node_modules/` so FastAPI Cloud uploads only the lean Python backend + compiled `static/` bundle (`app:app`). Use **Google Cloud Run** for full 4-model inference.
 
-### GitHub Actions
+### GitHub Actions (Auto-Deploy on Push to `main`)
 
-`.github/workflows/ci.yml` runs the unit tests, builds the container image, and smoke-tests `/healthz`, `/`, the built Vite JS/CSS bundles, and `/static/vice-vogue.png`. Pushes to `main` and `v*` tags publish to GHCR; manual `workflow_dispatch` on `main` deploys to FastAPI Cloud when `FASTAPI_CLOUD_TOKEN` and `FASTAPI_CLOUD_APP_ID` are configured.
+`.github/workflows/ci.yml` runs automatically on pushes to `main`:
+1. **`verify`**: Runs `tests/test_app.py`, builds the lean multi-stage Docker image, and smoke-tests `/healthz`, `/`, the built Vite JS/CSS bundles, `/static/vice-vogue.png`, and `/favicon.ico`.
+2. **`publish`**: Publishes the verified image to GHCR.
+3. **`deploy_cloud_run`**: Authenticates to GCP via **Workload Identity Federation** (keyless OIDC for `kenakeny/Grand-Theft-Apparel`) and deploys `gtapparelcaption` to Cloud Run (`africa-south1`) with the `gs://devpostagent-hemline-models` volume mount.
+4. **`deploy_cloud`**: Deploys to FastAPI Cloud automatically when `FASTAPI_CLOUD_TOKEN` is configured in the `fastapi-cloud` GitHub environment (skips cleanly otherwise).
 
 ## 📊 Testing & Verification
 
@@ -256,8 +267,8 @@ uv run --locked python -m unittest discover -s tests -v
 ## ⚠️ Known Limitations
 
 - **ViT catalog metadata encoding**: `data/config.json` stores `CAT_COLS` and `CAT_CARDS`, not string-to-ID vocabularies (`cat_vocabs`). Without an optional `data/cat_vocabs.json`, ViT metadata fields default to ID `0` (`"Unknown"`). If `data/cat_vocabs.json` is added, `caption_models/vit_common.py` loads it automatically.
-- **No Grad-CAM in ONNX Runtime mode**: Pure `onnxruntime` inference does not expose autograd, so the ONNX loaders return `explanation=None`. The studio's attribution overlay toggle activates automatically if a custom adapter returns `(caption, pil_overlay)`.
-- **FastAPI Cloud weight budget**: The 642.8 MB ONNX bundle is excluded from FastAPI Cloud via `.fastapicloudignore` and targeted at Google Cloud Run (`4 GiB` RAM).
+- **Visual XAI interpretation**: ViT models return **FashionSigLIP 14×14 Patch Cosine Saliency** and CNN models return **ResNet-50 3×3 Occlusion Sensitivity** (`explanation` JPEG data URL, zero PyTorch/autograd). Saliency maps highlight spatial focus regions on the garment rather than causal proof of individual caption words.
+- **FastAPI Cloud weight budget**: The 642.8 MB ONNX bundle is stored in GCS (`gs://devpostagent-hemline-models`) and mounted via Cloud Storage FUSE on Google Cloud Run (`4 GiB` RAM); `.fastapicloudignore` keeps FastAPI Cloud lean for the UI + API demo.
 
 ## 🛠️ Troubleshooting
 

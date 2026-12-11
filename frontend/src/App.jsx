@@ -24,6 +24,7 @@ import LookbookDesk from "./components/LookbookDesk";
 import ModelRunwayDuel from "./components/ModelRunwayDuel";
 import BatchShootQueue from "./components/BatchShootQueue";
 import TelemetryStrip from "./components/TelemetryStrip";
+import XaiAtelier from "./components/XaiAtelier";
 import CameraDialog from "./components/CameraDialog";
 
 export default function App() {
@@ -450,6 +451,15 @@ export default function App() {
             onSubmit={handleBatchSubmit}
           />
         )}
+
+        <XaiAtelier
+          mode={mode}
+          item={activeItem}
+          duelResults={duelResults}
+          attributes={attributes}
+          ready={statusState.ready}
+          onDeepXaiRun={() => awardTelemetry({ xpGain: 35 })}
+        />
 
         <TelemetryStrip
           telemetry={telemetry}

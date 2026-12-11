@@ -14,9 +14,12 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image
 
+from caption_models.vit_common import blend_saliency_overlay
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
-CNN_DIR = Path(os.getenv("EARLY_CNN_DIR", str(REPO_ROOT / "fashion-cnn-phase2")))
-ONNX_DIR = Path(os.getenv("ONNX_MODELS_DIR", str(REPO_ROOT / "onnx_models")))
+MODEL_STORE_DIR = Path(os.getenv("MODEL_STORE_DIR", "").strip() or str(REPO_ROOT))
+CNN_DIR = Path(os.getenv("EARLY_CNN_DIR", "").strip() or str(REPO_ROOT / "fashion-cnn-phase2"))
+ONNX_DIR = Path(os.getenv("ONNX_MODELS_DIR", "").strip() or str(MODEL_STORE_DIR / "onnx_models"))
 
 IMAGE_SIZE = 224
 PAD, BOS, EOS, UNK = 0, 1, 2, 3
@@ -65,6 +68,37 @@ def extract_resnet_features(photo: Image.Image) -> np.ndarray:
     sess = get_resnet_session()
     tensor = preprocess_resnet(photo)
     return sess.run(["img_vec"], {"image": tensor})[0].astype(np.float32)  # [1, 2048]
+
+
+def extract_resnet_features_and_overlay(
+    photo: Image.Image, grid_size: int = 3
+) -> tuple[np.ndarray, Image.Image]:
+    """Extract [1, 2048] ResNet50 features AND real occlusion-sensitivity overlay."""
+    sess = get_resnet_session()
+    tensor = preprocess_resnet(photo)  # [1, 3, 224, 224]
+    orig_feat = sess.run(["img_vec"], {"image": tensor})[0].astype(np.float32)  # [1, 2048]
+
+    mean_fill = tensor.mean(axis=(2, 3), keepdims=True)  # [1, 3, 1, 1]
+    edges = np.linspace(0, IMAGE_SIZE, grid_size + 1, dtype=int)
+    grid_scores = np.zeros((grid_size, grid_size), dtype=np.float32)
+
+    for r in range(grid_size):
+        y0, y1 = int(edges[r]), int(edges[r + 1])
+        for c in range(grid_size):
+            x0, x1 = int(edges[c]), int(edges[c + 1])
+            occ = tensor.copy()
+            occ[:, :, y0:y1, x0:x1] = mean_fill
+            occ_feat = sess.run(["img_vec"], {"image": occ})[0].astype(np.float32)
+            grid_scores[r, c] = float(np.linalg.norm(orig_feat - occ_feat))
+
+    lo, hi = float(grid_scores.min()), float(grid_scores.max())
+    if hi - lo > 1e-6:
+        sal_grid = (grid_scores - lo) / (hi - lo)
+    else:
+        sal_grid = np.zeros_like(grid_scores)
+
+    overlay = blend_saliency_overlay(photo, sal_grid, max_opacity=0.58)
+    return orig_feat, overlay
 
 
 def _log_softmax(x: np.ndarray) -> np.ndarray:

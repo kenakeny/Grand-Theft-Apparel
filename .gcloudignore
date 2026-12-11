@@ -11,6 +11,8 @@ __pycache__/
 .env
 node_modules/
 checkpoints/
+onnx_models/
+data/
 iot-vit-audit-work/
 diagrams/
 docs/
@@ -23,13 +25,6 @@ compose.yaml
 *.safetensors
 *.ipynb
 *.npy
-
-# Keep only the ViT runtime config and tokenizer from data/
-data/*
-!data/config.json
-!data/tokenizer/
-data/tokenizer/*
-!data/tokenizer/tokenizer.json
 
 # Keep only the CNN runtime vocabulary and settings from fashion-cnn-phase2/
 fashion-cnn-phase2/*

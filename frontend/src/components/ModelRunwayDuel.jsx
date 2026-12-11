@@ -245,7 +245,7 @@ export default function ModelRunwayDuel({
                           aria-pressed={isOverlay}
                           onClick={() => onToggleDuelOverlay(isOverlay ? null : idx)}
                         >
-                          {isOverlay ? "Hide Grad-CAM" : "Inspect Grad-CAM"}
+                          {isOverlay ? "Hide attribution" : "Inspect attribution"}
                         </button>
                       )}
                     </div>

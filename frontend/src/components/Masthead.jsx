@@ -40,6 +40,10 @@ export default function Masthead({ statusState, xp, lastXpToast }) {
             )}
           </div>
 
+          <a className="docs-link" href="#xai-atelier">
+            XAI Atelier
+          </a>
+
           <a className="docs-link" href="/docs">
             API docs
           </a>

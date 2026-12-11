@@ -27,9 +27,6 @@ RUN pip install --no-cache-dir -r /tmp/runtime.txt && rm -f /tmp/runtime.txt
 
 COPY app.py .
 COPY caption_models/ caption_models/
-COPY onnx_models/ onnx_models/
-COPY data/config.json data/config.json
-COPY data/tokenizer/tokenizer.json data/tokenizer/tokenizer.json
 COPY fashion-cnn-phase2/vocabulary.json fashion-cnn-phase2/vocabulary.json
 COPY fashion-cnn-phase2/caption_settings.json fashion-cnn-phase2/caption_settings.json
 COPY static/ static/

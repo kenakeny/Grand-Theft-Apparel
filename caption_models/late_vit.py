@@ -10,7 +10,7 @@ from PIL import Image
 from caption_models.vit_common import (
     create_ort_session,
     encode_categories,
-    extract_vit_tokens,
+    extract_vit_tokens_and_overlay,
     get_siglip_session,
     load_vit_config,
     load_vit_tokenizer,
@@ -31,8 +31,8 @@ def load():
     get_siglip_session()
     decoder = create_ort_session(resolve_onnx_path("late_vit"))
 
-    def predict(photo: Image.Image, values: dict[str, Any]) -> str:
-        img_tokens = extract_vit_tokens(photo)
+    def predict(photo: Image.Image, values: dict[str, Any]) -> tuple[str, Image.Image]:
+        img_tokens, overlay = extract_vit_tokens_and_overlay(photo)
         cats = encode_categories(values)
         seq = [bos_id]
         for _ in range(max_length - 1):
@@ -48,6 +48,6 @@ def load():
             if nxt == eos_idx:
                 break
             seq.append(idx_to_token[nxt])
-        return tokenizer.decode(seq[1:]).strip()
+        return tokenizer.decode(seq[1:]).strip(), overlay
 
     return predict

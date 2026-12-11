@@ -22,8 +22,6 @@ jobs:
       - run: uv run --locked python -m unittest discover -s tests -v
       - name: Build and smoke-test container
         run: |
-          mkdir -p onnx_models data/tokenizer
-          touch data/config.json data/tokenizer/tokenizer.json
           docker build -t hemline:ci .
           docker run --rm -d --name hemline-ci -p 127.0.0.1:8000:8000 -e CAPTION_MODELS='{}' hemline:ci
           trap 'docker logs hemline-ci; docker stop hemline-ci' EXIT
@@ -36,6 +34,7 @@ jobs:
           curl -fsS "http://127.0.0.1:8000${bundle_js}" -o /dev/null
           curl -fsS "http://127.0.0.1:8000${bundle_css}" -o /dev/null
           curl -fsS http://127.0.0.1:8000/static/vice-vogue.png -o /dev/null
+          curl -fsS http://127.0.0.1:8000/favicon.ico -o /dev/null
       - name: Save verified image
         if: github.event_name == 'push'
         run: docker save hemline:ci -o image.tar
@@ -70,28 +69,70 @@ jobs:
           docker tag hemline:ci "$image:$tag"
           docker push "$image:$tag"
 
+  deploy_cloud_run:
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    concurrency: cloud-run-prod
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/416332134000/locations/global/workloadIdentityPools/github-actions/providers/github
+          service_account: github-cloudrun-deployer@devpostagent.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Deploy to Google Cloud Run (with GCS ONNX model mount)
+        run: |
+          gcloud run deploy gtapparelcaption \
+            --source . \
+            --project devpostagent \
+            --region africa-south1 \
+            --execution-environment=gen2 \
+            --memory=4Gi \
+            --cpu=2 \
+            --allow-unauthenticated \
+            --add-volume=name=models,type=cloud-storage,bucket=devpostagent-hemline-models,readonly=true \
+            --add-volume-mount=volume=models,mount-path=/app/model_store \
+            --set-env-vars=MODEL_STORE_DIR=/app/model_store
+
   deploy_cloud:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     needs: verify
     runs-on: ubuntu-latest
     environment: fastapi-cloud
     concurrency: fastapi-cloud
     steps:
       - uses: actions/checkout@v6
+      - name: Check FastAPI Cloud credentials
+        id: check
+        env:
+          FASTAPI_CLOUD_TOKEN: ${{ secrets.FASTAPI_CLOUD_TOKEN }}
+        run: |
+          if [ -z "$FASTAPI_CLOUD_TOKEN" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping FastAPI Cloud deploy: FASTAPI_CLOUD_TOKEN secret not configured."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@v4
+        if: steps.check.outputs.enabled == 'true'
         with:
           node-version: "22"
           cache: npm
-      - run: npm ci
-      - run: npm run build
+      - if: steps.check.outputs.enabled == 'true'
+        run: npm ci
+      - if: steps.check.outputs.enabled == 'true'
+        run: npm run build
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e
+        if: steps.check.outputs.enabled == 'true'
         with:
           version: "0.11.19"
       - name: Deploy to FastAPI Cloud
+        if: steps.check.outputs.enabled == 'true'
         env:
           FASTAPI_CLOUD_TOKEN: ${{ secrets.FASTAPI_CLOUD_TOKEN }}
-          FASTAPI_CLOUD_APP_ID: ${{ secrets.FASTAPI_CLOUD_APP_ID }}
-        run: |
-          : "${FASTAPI_CLOUD_TOKEN:?Configure the FASTAPI_CLOUD_TOKEN secret}"
-          : "${FASTAPI_CLOUD_APP_ID:?Configure the FASTAPI_CLOUD_APP_ID secret}"
-          uv run --locked --no-dev --group cloud fastapi deploy
+          FASTAPI_CLOUD_APP_ID: ${{ secrets.FASTAPI_CLOUD_APP_ID || '41f5b3e0-221d-49e3-bf52-73d15021058e' }}
+        run: uv run --locked --no-dev --group cloud fastapi deploy

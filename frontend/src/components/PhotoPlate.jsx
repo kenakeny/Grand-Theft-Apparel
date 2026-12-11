@@ -37,7 +37,7 @@ export default function PhotoPlate({
               aria-pressed={overlayActive}
               onClick={onToggleOverlay}
             >
-              {overlayActive ? "Show original" : "Grad-CAM overlay"}
+              {overlayActive ? "Show original" : "Visual attribution"}
             </button>
           )}
           <button
@@ -82,7 +82,7 @@ export default function PhotoPlate({
           <>
             <img id="preview" src={previewSrc} alt={previewAlt} />
             {overlayActive && explanationSrc && (
-              <span className="plate-tag">Grad-CAM active</span>
+              <span className="plate-tag">Attribution active</span>
             )}
             <span className="upload-pill">
               {multiple ? "Replace or add up to 8 photos" : "Replace garment photo"}

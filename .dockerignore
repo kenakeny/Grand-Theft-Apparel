@@ -13,12 +13,6 @@ static/index.html
 static/assets/
 !caption_models/
 !caption_models/**
-!onnx_models/
-!onnx_models/*.onnx
-!data/
-!data/config.json
-!data/tokenizer/
-!data/tokenizer/tokenizer.json
 !fashion-cnn-phase2/
 !fashion-cnn-phase2/vocabulary.json
 !fashion-cnn-phase2/caption_settings.json

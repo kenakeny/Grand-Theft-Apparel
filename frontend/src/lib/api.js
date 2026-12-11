@@ -83,6 +83,20 @@ export async function requestBatchCaptions(items, attributes, model) {
   return response.json();
 }
 
+export async function requestDeepXai(item, attributes, model) {
+  const body = new FormData();
+  const { blob, filename } = resolveFileBlob(item);
+  body.append("image", blob, filename);
+  body.append("metadata", JSON.stringify(cleanAttributes(attributes)));
+  if (model) body.append("model", model);
+
+  const response = await fetch("/api/xai", { method: "POST", body });
+  if (!response.ok) {
+    throw new Error(await parseError(response, "Deep XAI analysis failed."));
+  }
+  return response.json();
+}
+
 export function downloadResults(items, format) {
   const rows = items.flatMap((row, index) =>
     (row.results || []).map(({ explanation, ...result }) => ({

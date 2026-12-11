@@ -11,7 +11,7 @@ from PIL import Image
 from caption_models.vit_common import (
     create_ort_session,
     encode_categories,
-    extract_vit_tokens,
+    extract_vit_tokens_and_overlay,
     get_siglip_session,
     load_vit_config,
     load_vit_tokenizer,
@@ -48,8 +48,8 @@ def load():
     beam_width = max(1, DEFAULT_BEAM_WIDTH)
     length_penalty = DEFAULT_LENGTH_PENALTY
 
-    def predict(photo: Image.Image, values: dict[str, Any]) -> str:
-        img_tokens = extract_vit_tokens(photo)
+    def predict(photo: Image.Image, values: dict[str, Any]) -> tuple[str, Image.Image]:
+        img_tokens, overlay = extract_vit_tokens_and_overlay(photo)
         cats = encode_categories(values)
 
         seqs: list[list[int]] = [[bos_id]]
@@ -143,6 +143,6 @@ def load():
         best_idx = int(np.argmax(final_ranks))
         best_len = int(lengths[best_idx])
         gen_ids = seqs[best_idx][1 : 1 + best_len]
-        return tokenizer.decode(gen_ids).strip()
+        return tokenizer.decode(gen_ids).strip(), overlay
 
     return predict

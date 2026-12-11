@@ -10,7 +10,7 @@ from caption_models.cnn_common import (
     ONNX_DIR,
     beam_decode_cnn,
     create_ort_session,
-    extract_resnet_features,
+    extract_resnet_features_and_overlay,
     get_resnet_session,
     load_cnn_settings,
 )
@@ -27,15 +27,16 @@ def load():
     def step_fn(img_batch, seq_batch):
         return decoder.run(["next_log_probs"], {"img_vec": img_batch, "seq": seq_batch})[0]
 
-    def predict(photo: Image.Image, values: dict[str, Any]) -> str:
+    def predict(photo: Image.Image, values: dict[str, Any]) -> tuple[str, Image.Image]:
         del values  # Late CNN Fusion uses image + language LSTM experts only.
-        img_vec = extract_resnet_features(photo)
-        return beam_decode_cnn(
+        img_vec, overlay = extract_resnet_features_and_overlay(photo)
+        caption = beam_decode_cnn(
             img_vec,
             step_fn,
             is_log_probs=True,
             beam_width=beam_width,
             length_penalty=length_penalty,
         )
+        return caption, overlay
 
     return predict

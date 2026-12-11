@@ -16,8 +16,9 @@ from PIL import Image
 from tokenizers import Tokenizer
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = Path(os.getenv("VIT_DATA_DIR", str(REPO_ROOT / "data")))
-ONNX_DIR = Path(os.getenv("ONNX_MODELS_DIR", str(REPO_ROOT / "onnx_models")))
+MODEL_STORE_DIR = Path(os.getenv("MODEL_STORE_DIR", "").strip() or str(REPO_ROOT))
+DATA_DIR = Path(os.getenv("VIT_DATA_DIR", "").strip() or str(MODEL_STORE_DIR / "data"))
+ONNX_DIR = Path(os.getenv("ONNX_MODELS_DIR", "").strip() or str(MODEL_STORE_DIR / "onnx_models"))
 
 CROP_THRESHOLD = 245
 BASE_SIZE = 448
@@ -94,22 +95,68 @@ def encode_categories(values: dict[str, Any]) -> np.ndarray:
     return np.array([ids], dtype=np.int64)
 
 
-def pad_square(image: Image.Image) -> Image.Image:
+def _sunset_colormap(x: np.ndarray) -> np.ndarray:
+    """Perceptual warm sunset/inferno LUT in pure NumPy (matches Vice Vogue palette)."""
+    x = np.clip(x, 0.0, 1.0)
+    stops = np.array([0.0, 0.25, 0.55, 0.80, 1.0], dtype=np.float32)
+    colors = np.array(
+        [
+            [0.10, 0.04, 0.18],  # deep plum
+            [0.48, 0.12, 0.44],  # orchid magenta
+            [0.88, 0.30, 0.38],  # miami coral
+            [0.99, 0.62, 0.34],  # sunset peach
+            [0.99, 0.96, 0.72],  # warm highlight
+        ],
+        dtype=np.float32,
+    )
+    out = np.empty((*x.shape, 3), dtype=np.float32)
+    for c in range(3):
+        out[..., c] = np.interp(x, stops, colors[:, c])
+    return out
+
+
+def blend_saliency_overlay(
+    photo: Image.Image,
+    saliency_map: np.ndarray,
+    *,
+    max_opacity: float = 0.58,
+    max_side: int = 768,
+) -> Image.Image:
+    """Blend a [H, W] float32 saliency map in [0, 1] onto an RGB PIL image."""
+    rgb = photo.convert("RGB")
+    if max(rgb.size) > max_side:
+        rgb.thumbnail((max_side, max_side), Image.Resampling.BILINEAR)
+    base = np.asarray(rgb, dtype=np.float32) / 255.0
+    sal = np.clip(saliency_map.astype(np.float32), 0.0, 1.0)
+    if sal.shape != (rgb.height, rgb.width):
+        sal_img = Image.fromarray((sal * 255.0).round().astype(np.uint8), mode="L").resize(
+            rgb.size, Image.Resampling.BICUBIC
+        )
+        sal = np.asarray(sal_img, dtype=np.float32) / 255.0
+    heat = _sunset_colormap(sal)
+    alpha = (max_opacity * sal)[..., None]
+    blended = np.clip((1.0 - alpha) * base + alpha * heat, 0.0, 1.0)
+    return Image.fromarray((blended * 255.0).round().astype(np.uint8), mode="RGB")
+
+
+def pad_square(image: Image.Image) -> tuple[Image.Image, tuple[int, int, int]]:
     w, h = image.size
     side = max(w, h)
+    ox = (side - w) // 2
+    oy = (side - h) // 2
     canvas = Image.new("RGB", (side, side), (255, 255, 255))
-    canvas.paste(image, ((side - w) // 2, (side - h) // 2))
-    return canvas
+    canvas.paste(image, (ox, oy))
+    return canvas, (-ox, -oy, side)
 
 
-def crop_to_product(image: Image.Image) -> Image.Image:
+def crop_to_product_with_box(image: Image.Image) -> tuple[Image.Image, tuple[int, int, int]]:
     rgb = image.convert("RGB")
     arr = np.asarray(rgb)
     fg = (arr < CROP_THRESHOLD).any(axis=-1)
     fg_count = int(fg.sum())
     total = arr.shape[0] * arr.shape[1]
     if fg_count < 50 or fg_count > 0.90 * total:
-        cropped = pad_square(rgb)
+        cropped, box = pad_square(rgb)
     else:
         ys, xs = np.where(fg)
         y0, y1 = int(ys.min()), int(ys.max()) + 1
@@ -129,7 +176,13 @@ def crop_to_product(image: Image.Image) -> Image.Image:
             patch = rgb.crop((src_x0, src_y0, src_x1, src_y1))
             canvas.paste(patch, (src_x0 - sx0, src_y0 - sy0))
         cropped = canvas
-    return cropped.resize((BASE_SIZE, BASE_SIZE), Image.Resampling.BICUBIC)
+        box = (sx0, sy0, side)
+    return cropped.resize((BASE_SIZE, BASE_SIZE), Image.Resampling.BICUBIC), box
+
+
+def crop_to_product(image: Image.Image) -> Image.Image:
+    base, _ = crop_to_product_with_box(image)
+    return base
 
 
 @lru_cache(maxsize=1)
@@ -137,9 +190,61 @@ def get_siglip_session() -> ort.InferenceSession:
     return create_ort_session(resolve_onnx_path("fashion_siglip_visual"))
 
 
-def extract_vit_tokens(photo: Image.Image) -> np.ndarray:
-    """Extract [1, 6, 768] float32 tokens: [global, TL, TR, BL, BR, fg_pooled]."""
-    base = crop_to_product(photo)
+def _build_vit_saliency_overlay(
+    photo: Image.Image,
+    pooled_global: np.ndarray,
+    global_patches: np.ndarray,
+    crop_box: tuple[int, int, int],
+) -> Image.Image:
+    """Map 14x14 patch cosine saliency back into original photo coordinates."""
+    g = pooled_global.astype(np.float32)
+    g = g / (float(np.linalg.norm(g)) + 1e-8)
+    p = global_patches.astype(np.float32)
+    p_norms = np.linalg.norm(p, axis=-1, keepdims=True) + 1e-8
+    cos_sim = (p / p_norms) @ g  # [196]
+
+    lo, hi = np.percentile(cos_sim, [5.0, 95.0])
+    if hi - lo > 1e-6:
+        sal_grid = np.clip((cos_sim - lo) / (hi - lo), 0.0, 1.0)
+    else:
+        sal_grid = np.zeros_like(cos_sim)
+    sal_14 = sal_grid.reshape(PATCH_GRID, PATCH_GRID)
+
+    # Scale coordinates to <=768px preview canvas before upsampling saliency (fast on 20MP photos)
+    rgb = photo.convert("RGB")
+    orig_w, orig_h = rgb.size
+    if max(orig_w, orig_h) > 768:
+        rgb.thumbnail((768, 768), Image.Resampling.BILINEAR)
+    scale_x = rgb.width / max(orig_w, 1)
+    scale_y = rgb.height / max(orig_h, 1)
+
+    sx0, sy0, side = crop_box
+    scaled_sx0 = int(round(sx0 * scale_x))
+    scaled_sy0 = int(round(sy0 * scale_y))
+    scaled_w = max(1, int(round(side * scale_x)))
+    scaled_h = max(1, int(round(side * scale_y)))
+
+    crop_sal_img = Image.fromarray((sal_14 * 255.0).round().astype(np.uint8), mode="L").resize(
+        (scaled_w, scaled_h), Image.Resampling.BICUBIC
+    )
+    crop_sal = np.asarray(crop_sal_img, dtype=np.float32) / 255.0
+
+    full_sal = np.zeros((rgb.height, rgb.width), dtype=np.float32)
+    dst_x0 = max(0, scaled_sx0)
+    dst_y0 = max(0, scaled_sy0)
+    dst_x1 = min(rgb.width, scaled_sx0 + scaled_w)
+    dst_y1 = min(rgb.height, scaled_sy0 + scaled_h)
+    if dst_x1 > dst_x0 and dst_y1 > dst_y0:
+        full_sal[dst_y0:dst_y1, dst_x0:dst_x1] = crop_sal[
+            dst_y0 - scaled_sy0 : dst_y1 - scaled_sy0,
+            dst_x0 - scaled_sx0 : dst_x1 - scaled_sx0,
+        ]
+    return blend_saliency_overlay(rgb, full_sal, max_opacity=0.58)
+
+
+def extract_vit_tokens_and_overlay(photo: Image.Image) -> tuple[np.ndarray, Image.Image]:
+    """Extract [1, 6, 768] visual tokens AND 14x14 patch-saliency overlay (<10ms extra)."""
+    base, crop_box = crop_to_product_with_box(photo)
     global_img = base.resize((PATCH_INPUT_SIZE, PATCH_INPUT_SIZE), Image.Resampling.BICUBIC)
     half = BASE_SIZE // 2
     views = [
@@ -169,4 +274,12 @@ def extract_vit_tokens(photo: Image.Image) -> np.ndarray:
     else:
         fg_vec = global_patches.mean(axis=0, keepdims=True)
 
-    return np.concatenate([pooled, fg_vec], axis=0)[None, ...].astype(np.float32)
+    tokens = np.concatenate([pooled, fg_vec], axis=0)[None, ...].astype(np.float32)
+    overlay = _build_vit_saliency_overlay(photo, pooled[0], global_patches, crop_box)
+    return tokens, overlay
+
+
+def extract_vit_tokens(photo: Image.Image) -> np.ndarray:
+    """Extract [1, 6, 768] float32 tokens: [global, TL, TR, BL, BR, fg_pooled]."""
+    tokens, _ = extract_vit_tokens_and_overlay(photo)
+    return tokens

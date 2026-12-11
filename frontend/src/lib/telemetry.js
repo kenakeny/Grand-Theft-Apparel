@@ -1,4 +1,4 @@
-import { CATALOG_FIELDS, EDITOR_RANKS } from "./constants";
+import { CATALOG_FIELDS, EDITOR_RANKS, STOP_WORDS } from "./constants";
 
 const STORAGE_KEY = "vice-vogue-studio-telemetry-v2";
 
@@ -107,4 +107,64 @@ export function recordModelWin(leaderboard, modelName) {
       wins: prev.wins + 1,
     },
   };
+}
+
+export function classifyCaptionTokens(captionText, attributes) {
+  const text = String(captionText || "").trim();
+  if (!text) return [];
+
+  const activeAttrs = CATALOG_FIELDS.map((field) => {
+    const raw = String(attributes?.[field.name] ?? "").trim();
+    if (!raw) return null;
+    const lower = raw.toLowerCase();
+    const parts = lower.split(/[\s/-]+/).filter(Boolean);
+    const stems = new Set([lower, ...parts]);
+    for (const part of parts) {
+      if (part.endsWith("s") && part.length > 3) stems.add(part.slice(0, -1));
+    }
+    if (lower === "handbags") {
+      stems.add("bag");
+      stems.add("crossbody");
+    }
+    return { field: field.name, label: field.label, value: raw, stems };
+  }).filter(Boolean);
+
+  return text.split(/\s+/).map((word, index) => {
+    const clean = word.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "");
+    const cleanStem = clean.endsWith("s") && clean.length > 3 ? clean.slice(0, -1) : clean;
+
+    let matchedAttr = null;
+    if (clean) {
+      for (const attr of activeAttrs) {
+        if (attr.stems.has(clean) || (cleanStem && attr.stems.has(cleanStem))) {
+          matchedAttr = attr;
+          break;
+        }
+      }
+    }
+
+    if (matchedAttr) {
+      return {
+        key: `${word}-${index}`,
+        word,
+        kind: "catalog",
+        sourceField: matchedAttr.label,
+        sourceValue: matchedAttr.value,
+      };
+    }
+
+    if (!clean || STOP_WORDS.has(clean)) {
+      return {
+        key: `${word}-${index}`,
+        word,
+        kind: "structural",
+      };
+    }
+
+    return {
+      key: `${word}-${index}`,
+      word,
+      kind: "pixel",
+    };
+  });
 }

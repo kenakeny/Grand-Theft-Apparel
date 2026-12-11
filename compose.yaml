@@ -3,3 +3,8 @@ services:
     build: .
     ports:
       - "127.0.0.1:8000:8000"
+    environment:
+      - MODEL_STORE_DIR=/app/model_store
+    volumes:
+      - ./onnx_models:/app/model_store/onnx_models:ro
+      - ./data:/app/model_store/data:ro

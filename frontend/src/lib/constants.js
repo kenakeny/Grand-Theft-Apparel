@@ -43,3 +43,43 @@ export const EDITOR_RANKS = [
   { name: "Senior Fashion Editor", minXp: 325 },
   { name: "Vice Vogue Director", minXp: 550 },
 ];
+
+export const MODEL_SPECS = {
+  "Intermediate ViT Fusion": {
+    encoder: "FashionSigLIP (6×768 tokens)",
+    fusion: "Intermediate (3-seed KV-cached ensemble)",
+    decoding: "Beam 3 · lp 1.0",
+    precision: "INT8 (402.8 MB)",
+    usesMetadata: "Yes (8 styles.csv fields)",
+    xaiMethod: "FashionSigLIP 14×14 Patch Cosine Saliency",
+  },
+  "Late ViT Fusion": {
+    encoder: "FashionSigLIP (6×768 tokens)",
+    fusion: "Late (2-layer Transformer decoder)",
+    decoding: "Greedy · beam 1 · lp 0.0",
+    precision: "INT8 (34.5 MB)",
+    usesMetadata: "Yes (8 styles.csv fields)",
+    xaiMethod: "FashionSigLIP 14×14 Patch Cosine Saliency",
+  },
+  "Early CNN Fusion": {
+    encoder: "ResNet-50 (2048-d pooled)",
+    fusion: "Early (image-conditioned LSTM)",
+    decoding: "Greedy · beam 1 · lp 0.7",
+    precision: "FP32 (9.9 MB)",
+    usesMetadata: "No (vision-only)",
+    xaiMethod: "ResNet-50 Occlusion Sensitivity",
+  },
+  "Late CNN Fusion": {
+    encoder: "ResNet-50 (2048-d pooled)",
+    fusion: "Late (0.75 Image + 0.25 Language)",
+    decoding: "Beam 3 · lp 0.7",
+    precision: "FP32 (16.5 MB)",
+    usesMetadata: "No (vision-only)",
+    xaiMethod: "ResNet-50 Occlusion Sensitivity",
+  },
+};
+
+export const STOP_WORDS = new Set([
+  "a", "an", "and", "at", "by", "for", "from", "in", "is", "of", "on", "or",
+  "the", "to", "with", "into", "over", "its", "this", "that", "has", "have",
+]);

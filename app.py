@@ -60,6 +60,54 @@ class BatchItem(BaseModel):
     prediction: Caption
 
 
+class XaiSpatialMap(BaseModel):
+    id: str
+    label: str
+    description: str
+    image: str
+
+
+class XaiCausalMasking(BaseModel):
+    mask_fraction: float
+    mask_fill: str
+    product_drop: float
+    background_drop: float | None = None
+    delta: float | None = None
+    background_eligible: bool
+    product_masked_caption: str
+    background_masked_caption: str | None = None
+
+
+class XaiVisualToken(BaseModel):
+    id: str
+    label: str
+    drop: float
+
+
+class XaiModalityAblation(BaseModel):
+    id: str
+    label: str
+    caption: str
+    drop: float
+
+
+class XaiWordAttribution(BaseModel):
+    word: str
+    prob: float
+
+
+class DeepXaiResponse(BaseModel):
+    model: str
+    family: str
+    caption: str
+    elapsed_ms: float
+    spatial_maps: list[XaiSpatialMap]
+    causal_masking: XaiCausalMasking
+    visual_tokens: list[XaiVisualToken]
+    modality_ablations: list[XaiModalityAblation]
+    word_attributions: list[XaiWordAttribution]
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     module = os.getenv("CAPTION_MODEL_MODULE", "").strip()
@@ -99,7 +147,12 @@ class LimitUploads:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        limits = {"/api/caption": FORM_LIMIT, "/api/compare": FORM_LIMIT, "/api/batch": BATCH_LIMIT}
+        limits = {
+            "/api/caption": FORM_LIMIT,
+            "/api/compare": FORM_LIMIT,
+            "/api/xai": FORM_LIMIT,
+            "/api/batch": BATCH_LIMIT,
+        }
         if scope["type"] != "http" or scope["method"] != "POST":
             return await self.app(scope, receive, send)
         limit = limits.get(scope["path"].rstrip("/"))
@@ -252,3 +305,21 @@ def compare(image: Upload, first: ModelName, second: ModelName, metadata: Metada
     values = parse_attributes(metadata)
     photo = read_photo(image)
     return [predict(name, photo.copy(), values.copy()) for name in names]
+
+
+@app.post("/api/xai", response_model=DeepXaiResponse)
+def deep_xai(image: Upload, metadata: Metadata = "{}", model: ModelName = ""):
+    name = select_model(model)
+    values = parse_attributes(metadata)
+    photo = read_photo(image)
+    try:
+        from caption_models.xai import run_deep_xai
+
+        with app.state.inference_lock:
+            result = run_deep_xai(name, photo, values)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:
+        logging.getLogger(__name__).exception("Deep XAI failed")
+        raise HTTPException(500, "Deep XAI analysis could not be completed.") from exc
+    return DeepXaiResponse(**result)

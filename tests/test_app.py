@@ -112,3 +112,53 @@ class CaptionTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["caption"], "AVIF RGB 12x8")
+
+    def test_deep_xai_endpoint_validates_and_returns_schema(self):
+        model = ModuleType("test_xai_model")
+        model.load = lambda: (lambda photo, attributes: "Puma Black Backpack")
+        fake_payload = {
+            "model": "Late ViT Fusion",
+            "family": "vit",
+            "caption": "Puma Black Backpack",
+            "elapsed_ms": 123.4,
+            "spatial_maps": [
+                {
+                    "id": "main_view",
+                    "label": "Main View (14×14 Saliency)",
+                    "description": "Cosine saliency",
+                    "image": "data:image/jpeg;base64,/9j/4AAQ",
+                }
+            ],
+            "causal_masking": {
+                "mask_fraction": 0.25,
+                "mask_fill": "flat grey (RGB 128)",
+                "product_drop": 0.42,
+                "background_drop": 0.03,
+                "delta": 0.39,
+                "background_eligible": True,
+                "product_masked_caption": "Puma Backpack",
+                "background_masked_caption": "Puma Black Backpack",
+            },
+            "visual_tokens": [{"id": "global", "label": "Global", "drop": 0.31}],
+            "modality_ablations": [
+                {"id": "intact", "label": "Intact (Image + Attributes)", "caption": "Puma Black Backpack", "drop": 0.0}
+            ],
+            "word_attributions": [{"word": "Puma", "prob": 0.92}],
+        }
+        with (
+            patch.dict(sys.modules, {model.__name__: model}),
+            patch.dict(os.environ, CAPTION_MODEL_MODULE=model.__name__, CAPTION_MODEL_NAME="Late ViT Fusion"),
+            patch("caption_models.xai.run_deep_xai", return_value=fake_payload) as mock_xai,
+            TestClient(app) as client,
+        ):
+            response = client.post(
+                "/api/xai",
+                files=photo_upload(),
+                data={"metadata": '{"baseColour":"Black"}', "model": "Late ViT Fusion"},
+            )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["family"], "vit")
+        self.assertEqual(body["causal_masking"]["delta"], 0.39)
+        self.assertEqual(body["spatial_maps"][0]["id"], "main_view")
+        mock_xai.assert_called_once()
