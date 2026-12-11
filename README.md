@@ -8,7 +8,7 @@ Drop in a product photo, add whatever catalog details you have, and generate a c
 
 **FastAPI · FashionSigLIP adapters · Docker · GitHub Actions**
 
-[Run it](#run-it) · [Workbench](#workbench) · [API](#api) · [Connect a model](#connect-a-model) · [Deploy](#deploy)
+[Try the live demo](https://grand-theft-apparel.fastapicloud.dev/) · [Run it](#run-it) · [Workbench](#workbench) · [API](#api) · [Connect a model](#connect-a-model) · [Deploy](#deploy)
 
 </div>
 
