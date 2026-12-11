@@ -14,7 +14,7 @@ Drop in a product photo, add whatever catalog details you have, and generate a c
 
 ![Vice Vogue caption studio showing a rust-brown crossbody bag, optional catalog details, and the sample caption](docs/studio.png)
 
-The **Vice Vogue** workbench borrows its masthead and skyline from the project presentation. It comes with a labeled sample. Upload captioning turns on when a local model adapter loads.
+The **Vice Vogue** workbench borrows its masthead from the project presentation. It comes with a labeled sample. Upload captioning turns on when a local model adapter loads.
 
 ## Run it
 

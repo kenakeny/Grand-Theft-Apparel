@@ -12,18 +12,18 @@
 <body>
   <header class="topbar">
     <div class="wrap topbar-inner">
-      <a class="brand" href="/" aria-label="Grand Theft Apparel home">Grand Theft Apparel</a>
-      <a class="api-link" href="/docs">API docs <span aria-hidden="true">↗</span></a>
+      <a class="brand" href="/" aria-label="Vice Vogue home"><img src="/static/vice-vogue.png" alt="Vice Vogue"></a>
+      <div class="nav-tools">
+        <span class="model-status" id="model-status" role="status">Checking model</span>
+        <a class="api-link" href="/docs">API docs <span aria-hidden="true">↗</span></a>
+      </div>
     </div>
   </header>
 
   <main class="wrap" data-enter>
     <div class="intro">
-      <div>
-        <h1><img src="/static/vice-vogue.png" alt="Vice Vogue"></h1>
-        <p>Caption studio for fashion photos and catalog details.</p>
-      </div>
-      <span class="model-status" id="model-status">Checking model</span>
+      <h1>Caption studio</h1>
+      <p>Turn product photos and optional catalog details into captions.</p>
     </div>
 
     <form id="studio">
@@ -38,7 +38,7 @@
           </div>
           <label class="photo" id="drop-zone" for="upload">
             <img id="preview" src="/static/sample.jpg" alt="Sample rust-brown crossbody bag with a brass-tone buckle">
-            <span class="photo-action">↑ &nbsp; Choose photos</span>
+            <span class="photo-action"><span aria-hidden="true">↑</span> Choose photos</span>
             <input type="file" id="upload" multiple accept="image/jpeg,image/png,image/webp" aria-describedby="formats">
           </label>
           <div class="photo-foot">
@@ -52,6 +52,24 @@
         </section>
 
         <div class="work-panel">
+          <section class="result" aria-labelledby="result-title">
+            <div class="panel-head">
+              <h2 id="result-title">Caption</h2>
+              <button class="text-button" type="button" id="copy">Copy <span aria-hidden="true">↗</span></button>
+            </div>
+            <p class="caption" id="caption" aria-live="polite">Rust-brown crossbody bag with a pebbled finish and brass-tone buckle.</p>
+            <span class="result-meta" id="result-source">Sample caption</span>
+            <button class="text-button" type="button" id="overlay" aria-pressed="false" hidden>Show explanation</button>
+            <article id="comparison" class="comparison" hidden>
+              <p class="caption" id="comparison-caption"></p>
+              <span class="result-meta" id="comparison-source"></span>
+              <button class="text-button" type="button" id="comparison-overlay" aria-pressed="false" hidden>Show explanation</button>
+            </article>
+            <div class="actions exports" id="exports" hidden>
+              <button class="text-button" type="button" id="export-json">Export JSON ↓</button>
+              <button class="text-button" type="button" id="export-csv">Export CSV ↓</button>
+            </div>
+          </section>
           <section class="details" aria-labelledby="details-title">
             <div class="panel-head">
               <h2 id="details-title">Catalog details</h2>
@@ -80,28 +98,10 @@
             <p class="feedback" id="feedback" role="status" hidden></p>
           </section>
 
-          <section class="result" aria-labelledby="result-title">
-            <div class="panel-head">
-              <h2 id="result-title">Caption</h2>
-              <button class="text-button" type="button" id="copy">Copy <span aria-hidden="true">↗</span></button>
-            </div>
-            <p class="caption" id="caption" aria-live="polite">Rust-brown crossbody bag with a pebbled finish and brass-tone buckle.</p>
-            <span class="result-meta" id="result-source">Sample caption</span>
-            <button class="text-button" type="button" id="overlay" aria-pressed="false" hidden>Show explanation</button>
-            <article id="comparison" class="comparison" hidden>
-              <p class="caption" id="comparison-caption"></p>
-              <span class="result-meta" id="comparison-source"></span>
-              <button class="text-button" type="button" id="comparison-overlay" aria-pressed="false" hidden>Show explanation</button>
-            </article>
-            <div class="actions exports" id="exports" hidden>
-              <button class="text-button" type="button" id="export-json">Export JSON ↓</button>
-              <button class="text-button" type="button" id="export-csv">Export CSV ↓</button>
-            </div>
-          </section>
         </div>
       </div>
     </form>
-    <footer><a href="https://www.kaggle.com/datasets/paramaggarwal/fashion-product-images-dataset">Fashion Product Images dataset ↗</a></footer>
+    <footer><span>Grand Theft Apparel</span><a href="https://www.kaggle.com/datasets/paramaggarwal/fashion-product-images-dataset">Fashion Product Images dataset ↗</a></footer>
   </main>
   <dialog id="camera-dialog" aria-labelledby="camera-title">
     <div class="panel-head"><h2 id="camera-title">Capture a product photo</h2></div>

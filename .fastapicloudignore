@@ -5,3 +5,5 @@ compose.yaml
 .dockerignore
 docs/
 iot-vit-audit-work/
+.virtual_documents/
+fashion-cnn-phase2/
