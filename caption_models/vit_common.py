@@ -190,6 +190,46 @@ def get_siglip_session() -> ort.InferenceSession:
     return create_ort_session(resolve_onnx_path("fashion_siglip_visual"))
 
 
+def place_crop_saliency_on_photo(
+    photo: Image.Image,
+    crop_sal_grid: np.ndarray,
+    crop_box: tuple[int, int, int],
+    *,
+    max_side: int = 768,
+) -> np.ndarray:
+    """Map a square [G, G] saliency grid in [0, 1] back onto <=max_side photo coordinates."""
+    rgb = photo.convert("RGB")
+    orig_w, orig_h = rgb.size
+    if max(orig_w, orig_h) > max_side:
+        rgb.thumbnail((max_side, max_side), Image.Resampling.BILINEAR)
+    scale_x = rgb.width / max(orig_w, 1)
+    scale_y = rgb.height / max(orig_h, 1)
+
+    sx0, sy0, side = crop_box
+    scaled_sx0 = int(round(sx0 * scale_x))
+    scaled_sy0 = int(round(sy0 * scale_y))
+    scaled_w = max(1, int(round(side * scale_x)))
+    scaled_h = max(1, int(round(side * scale_y)))
+
+    sal_clamped = np.clip(crop_sal_grid.astype(np.float32), 0.0, 1.0)
+    crop_sal_img = Image.fromarray((sal_clamped * 255.0).round().astype(np.uint8), mode="L").resize(
+        (scaled_w, scaled_h), Image.Resampling.BICUBIC
+    )
+    crop_sal = np.asarray(crop_sal_img, dtype=np.float32) / 255.0
+
+    full_sal = np.zeros((rgb.height, rgb.width), dtype=np.float32)
+    dst_x0 = max(0, scaled_sx0)
+    dst_y0 = max(0, scaled_sy0)
+    dst_x1 = min(rgb.width, scaled_sx0 + scaled_w)
+    dst_y1 = min(rgb.height, scaled_sy0 + scaled_h)
+    if dst_x1 > dst_x0 and dst_y1 > dst_y0:
+        full_sal[dst_y0:dst_y1, dst_x0:dst_x1] = crop_sal[
+            dst_y0 - scaled_sy0 : dst_y1 - scaled_sy0,
+            dst_x0 - scaled_sx0 : dst_x1 - scaled_sx0,
+        ]
+    return full_sal
+
+
 def _build_vit_saliency_overlay(
     photo: Image.Image,
     pooled_global: np.ndarray,
@@ -210,36 +250,8 @@ def _build_vit_saliency_overlay(
         sal_grid = np.zeros_like(cos_sim)
     sal_14 = sal_grid.reshape(PATCH_GRID, PATCH_GRID)
 
-    # Scale coordinates to <=768px preview canvas before upsampling saliency (fast on 20MP photos)
-    rgb = photo.convert("RGB")
-    orig_w, orig_h = rgb.size
-    if max(orig_w, orig_h) > 768:
-        rgb.thumbnail((768, 768), Image.Resampling.BILINEAR)
-    scale_x = rgb.width / max(orig_w, 1)
-    scale_y = rgb.height / max(orig_h, 1)
-
-    sx0, sy0, side = crop_box
-    scaled_sx0 = int(round(sx0 * scale_x))
-    scaled_sy0 = int(round(sy0 * scale_y))
-    scaled_w = max(1, int(round(side * scale_x)))
-    scaled_h = max(1, int(round(side * scale_y)))
-
-    crop_sal_img = Image.fromarray((sal_14 * 255.0).round().astype(np.uint8), mode="L").resize(
-        (scaled_w, scaled_h), Image.Resampling.BICUBIC
-    )
-    crop_sal = np.asarray(crop_sal_img, dtype=np.float32) / 255.0
-
-    full_sal = np.zeros((rgb.height, rgb.width), dtype=np.float32)
-    dst_x0 = max(0, scaled_sx0)
-    dst_y0 = max(0, scaled_sy0)
-    dst_x1 = min(rgb.width, scaled_sx0 + scaled_w)
-    dst_y1 = min(rgb.height, scaled_sy0 + scaled_h)
-    if dst_x1 > dst_x0 and dst_y1 > dst_y0:
-        full_sal[dst_y0:dst_y1, dst_x0:dst_x1] = crop_sal[
-            dst_y0 - scaled_sy0 : dst_y1 - scaled_sy0,
-            dst_x0 - scaled_sx0 : dst_x1 - scaled_sx0,
-        ]
-    return blend_saliency_overlay(rgb, full_sal, max_opacity=0.58)
+    full_sal = place_crop_saliency_on_photo(photo, sal_14, crop_box)
+    return blend_saliency_overlay(photo, full_sal, max_opacity=0.58)
 
 
 def extract_vit_tokens_and_overlay(photo: Image.Image) -> tuple[np.ndarray, Image.Image]:

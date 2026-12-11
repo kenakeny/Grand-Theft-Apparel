@@ -509,7 +509,8 @@ def _run_cnn_deep_xai(model_name: str, photo: Image.Image) -> dict[str, Any]:
     def step_fn(img_b, seq_b):
         return decoder.run([out_name], {"img_vec": img_b, "seq": seq_b})[0]
 
-    tensor = preprocess_resnet(photo)
+    cropped_448, crop_box = crop_to_product_with_box(photo)
+    tensor = preprocess_resnet(cropped_448, apply_crop=False)
     orig_feat = resnet.run(["img_vec"], {"image": tensor})[0].astype(np.float32)
     caption = beam_decode_cnn(
         orig_feat,
@@ -545,23 +546,25 @@ def _run_cnn_deep_xai(model_name: str, photo: Image.Image) -> dict[str, Any]:
         lo, hi = float(g.min()), float(g.max())
         return (g - lo) / (hi - lo) if hi - lo > 1e-6 else np.zeros_like(g)
 
+    cap_full = _place_crop_saliency_on_photo(photo, _norm_grid(cap_drop_grid), crop_box)
+    feat_full = _place_crop_saliency_on_photo(photo, _norm_grid(feat_shift_grid), crop_box)
     spatial_maps = [
         {
             "id": "caption_occlusion",
             "label": "Caption Occlusion (4×4)",
-            "description": "Generated caption mean log-probability drop when each 4×4 cell is occluded.",
-            "image": _encode_jpeg_data_url(blend_saliency_overlay(photo, _norm_grid(cap_drop_grid), max_opacity=0.58)),
+            "description": "Generated caption mean log-probability drop when each 4×4 cell of the product crop is occluded.",
+            "image": _encode_jpeg_data_url(blend_saliency_overlay(photo, cap_full, max_opacity=0.58)),
         },
         {
             "id": "feature_sensitivity",
             "label": "Feature Shift (ResNet-50)",
-            "description": "ResNet-50 2048-d embedding L2 shift when each 4×4 cell is occluded.",
-            "image": _encode_jpeg_data_url(blend_saliency_overlay(photo, _norm_grid(feat_shift_grid), max_opacity=0.58)),
+            "description": "ResNet-50 2048-d embedding L2 shift when each 4×4 cell of the product crop is occluded.",
+            "image": _encode_jpeg_data_url(blend_saliency_overlay(photo, feat_full, max_opacity=0.58)),
         },
     ]
 
     # 2. Causal Masking Test (25% product patches vs equal-area pure background, flat grey 128)
-    img_224 = photo.convert("RGB").resize((CNN_IMAGE_SIZE, CNN_IMAGE_SIZE), Image.Resampling.BILINEAR)
+    img_224 = cropped_448.resize((CNN_IMAGE_SIZE, CNN_IMAGE_SIZE), Image.Resampling.BILINEAR)
     arr_224 = np.asarray(img_224)
     fg_mask = (arr_224 < CROP_THRESHOLD).any(axis=-1).astype(np.float32)
     fg_grid = (
@@ -584,7 +587,7 @@ def _run_cnn_deep_xai(model_name: str, photo: Image.Image) -> dict[str, Any]:
     ).reshape(-1)
     fg_sel = fg_indices[np.argsort(occ_14[fg_indices])[::-1][:k_mask]]
     prod_img = _mask_patches_grey(img_224, fg_sel, grid=PATCH_GRID)
-    prod_feat = resnet.run(["img_vec"], {"image": preprocess_resnet(prod_img)})[0].astype(np.float32)
+    prod_feat = resnet.run(["img_vec"], {"image": preprocess_resnet(prod_img, apply_crop=False)})[0].astype(np.float32)
     prod_lp, _ = _cnn_score_and_word_probs(prod_feat, word_ids, decoder, is_late)
     prod_drop = round(float(base_lp - prod_lp), 4)
     prod_cap = beam_decode_cnn(
@@ -595,7 +598,7 @@ def _run_cnn_deep_xai(model_name: str, photo: Image.Image) -> dict[str, Any]:
     if background_eligible:
         bg_sel = bg_indices[:k_mask]
         bg_img = _mask_patches_grey(img_224, bg_sel, grid=PATCH_GRID)
-        bg_feat = resnet.run(["img_vec"], {"image": preprocess_resnet(bg_img)})[0].astype(np.float32)
+        bg_feat = resnet.run(["img_vec"], {"image": preprocess_resnet(bg_img, apply_crop=False)})[0].astype(np.float32)
         bg_lp, _ = _cnn_score_and_word_probs(bg_feat, word_ids, decoder, is_late)
         bg_drop = round(float(base_lp - bg_lp), 4)
         delta = round(float(prod_drop - bg_drop), 4)

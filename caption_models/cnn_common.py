@@ -14,7 +14,12 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image
 
-from caption_models.vit_common import blend_saliency_overlay
+from caption_models.vit_common import (
+    blend_saliency_overlay,
+    crop_to_product,
+    crop_to_product_with_box,
+    place_crop_saliency_on_photo,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MODEL_STORE_DIR = Path(os.getenv("MODEL_STORE_DIR", "").strip() or str(REPO_ROOT))
@@ -57,8 +62,10 @@ def load_cnn_settings() -> dict:
     return json.loads(settings_path.read_text(encoding="utf-8"))
 
 
-def preprocess_resnet(photo: Image.Image) -> np.ndarray:
-    rgb = photo.convert("RGB").resize((IMAGE_SIZE, IMAGE_SIZE), Image.Resampling.BILINEAR)
+def preprocess_resnet(photo: Image.Image, *, apply_crop: bool = True) -> np.ndarray:
+    """Product-crop (matching late_expert.pt) then resize to 224x224 & ImageNet-normalize."""
+    src = crop_to_product(photo) if apply_crop else photo.convert("RGB")
+    rgb = src.resize((IMAGE_SIZE, IMAGE_SIZE), Image.Resampling.BILINEAR)
     arr = np.asarray(rgb, dtype=np.float32) / 255.0
     chw = np.transpose(arr, (2, 0, 1))[None, ...]  # [1, 3, 224, 224]
     return ((chw - IMAGENET_MEAN) / IMAGENET_STD).astype(np.float32)
@@ -66,16 +73,17 @@ def preprocess_resnet(photo: Image.Image) -> np.ndarray:
 
 def extract_resnet_features(photo: Image.Image) -> np.ndarray:
     sess = get_resnet_session()
-    tensor = preprocess_resnet(photo)
+    tensor = preprocess_resnet(photo, apply_crop=True)
     return sess.run(["img_vec"], {"image": tensor})[0].astype(np.float32)  # [1, 2048]
 
 
 def extract_resnet_features_and_overlay(
     photo: Image.Image, grid_size: int = 3
 ) -> tuple[np.ndarray, Image.Image]:
-    """Extract [1, 2048] ResNet50 features AND real occlusion-sensitivity overlay."""
+    """Extract [1, 2048] ResNet50 features (on product crop) + aligned occlusion overlay."""
     sess = get_resnet_session()
-    tensor = preprocess_resnet(photo)  # [1, 3, 224, 224]
+    cropped_448, crop_box = crop_to_product_with_box(photo)
+    tensor = preprocess_resnet(cropped_448, apply_crop=False)  # [1, 3, 224, 224]
     orig_feat = sess.run(["img_vec"], {"image": tensor})[0].astype(np.float32)  # [1, 2048]
 
     mean_fill = tensor.mean(axis=(2, 3), keepdims=True)  # [1, 3, 1, 1]
@@ -97,7 +105,8 @@ def extract_resnet_features_and_overlay(
     else:
         sal_grid = np.zeros_like(grid_scores)
 
-    overlay = blend_saliency_overlay(photo, sal_grid, max_opacity=0.58)
+    full_sal = place_crop_saliency_on_photo(photo, sal_grid, crop_box)
+    overlay = blend_saliency_overlay(photo, full_sal, max_opacity=0.58)
     return orig_feat, overlay
 
 
