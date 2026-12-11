@@ -12,9 +12,9 @@ Drop in a product photo, add whatever catalog details you have, and generate a c
 
 </div>
 
-![Hemline Caption Studio showing a rust-brown crossbody bag, optional catalog details, and the sample caption](docs/studio.png)
+![Vice Vogue caption studio showing a rust-brown crossbody bag, optional catalog details, and the sample caption](docs/studio.png)
 
-The workbench is called **Hemline**. It comes with a labeled sample, so you can try the layout before installing any model weights. Upload captioning turns on when a local model adapter loads.
+The **Vice Vogue** workbench borrows its masthead and skyline from the project presentation. It comes with a labeled sample. Upload captioning turns on when a local model adapter loads.
 
 ## Run it
 
@@ -71,7 +71,19 @@ An adapter is an importable Python module. Its `load()` function initializes the
 
 Set `CAPTION_MODEL_MODULE=caption_adapter` for one model and optionally set `CAPTION_MODEL_NAME` for display. To register several, set `CAPTION_MODELS` to a JSON object such as `{"Early fusion":"early_adapter","Intermediate fusion":"intermediate_adapter"}`. The first entry is the default.
 
-For the Experiment 4 intermediate-fusion model, bring the matching decoder, FashionSigLIP encoder, GPT-2 tokenizer, categorical ID maps, reduced token table, and special token IDs. Its six visual features are the global embedding, four quadrants, and product-patch mean. Keep preprocessing and ID mappings aligned with the training run. The adapter also owns any occlusion or patch-gradient explanation.
+### Experiment 4 export
+
+Start with `intermediate_best.pt` from the exact Experiment 4 run and the inference metadata from that same notebook session. The checkpoint stores the model state, including GPT-2 weights. The training-time category IDs and reduced output vocabulary are separate and cannot be recovered from the tensor shapes.
+
+| Item | What to supply |
+| --- | --- |
+| Decoder | `intermediate_best.pt` from Experiment 4 |
+| Inference metadata | Ordered `CAT_COLS`, `cat_vocabs`, `cat_cardinalities`, ordered `valid_tokens` (reduced output index → GPT-2 token ID), `BOS_ID`, `EOS_ID`, `PAD_ID`, `MAX_LENGTH`, and `IMG_DIM` |
+| GPT-2 tokenizer and config | `tokenizer.save_pretrained(...)` after adding `[PAD]`, and `models["intermediate"].gpt2.config.save_pretrained(...)` |
+| Vision encoder | The `Marqo/marqo-fashionSigLIP` revision used in training, or its local OpenCLIP config and weight files. Include those files if the encoder was modified. |
+| Parity sample | One image with its catalog fields and the caption the notebook actually predicted. This helps check the hosted adapter against the notebook. |
+
+The notebook's six visual features are the global embedding, four quadrants, and product-patch mean. Start with beam size 5 and test-time augmentation off, as in the Experiment 4 evaluation. Keep the weights in private artifact storage for deployment. The full dataset and cached training embeddings are unnecessary for serving.
 
 For local Python, put the adapter on `PYTHONPATH` and install its dependencies in the app environment. For Docker, build a derived image with those dependencies and mount the bundle read-only at `/models`, which is on the image's `PYTHONPATH`.
 

@@ -27,7 +27,7 @@ jobs:
           docker run --rm -d --name hemline-ci -p 127.0.0.1:8000:8000 hemline:ci
           trap 'docker logs hemline-ci; docker stop hemline-ci' EXIT
           curl --retry 15 --retry-all-errors --retry-delay 1 --max-time 3 -fsS http://127.0.0.1:8000/healthz
-          curl -fsS http://127.0.0.1:8000/ | grep -F 'Caption <em>studio.</em>'
+          curl -fsS http://127.0.0.1:8000/ | grep -F 'alt="Vice Vogue"'
           curl -fsS http://127.0.0.1:8000/static/sample.jpg -o /dev/null
       - name: Save verified image
         if: github.event_name == 'push'

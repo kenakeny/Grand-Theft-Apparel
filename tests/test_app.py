@@ -53,7 +53,7 @@ class CaptionTests(unittest.TestCase):
         with patch.dict(os.environ, CAPTION_MODEL_MODULE="", CAPTION_MODEL_NAME=""), TestClient(app) as client:
             self.assertEqual(client.get("/healthz").json(), {"status": "ok"})
             self.assertEqual(client.get("/api/status").json(), {"ready": False, "model": None})
-            self.assertIn("Caption <em>studio.</em>", client.get("/").text)
+            self.assertIn('alt="Vice Vogue"', client.get("/").text)
             self.assertEqual(client.get("/static/sample.jpg").status_code, 200)
             self.assertEqual(client.post("/api/caption", files=photo_upload()).status_code, 503)
             self.assertEqual(client.post("/api/caption", files={"image": ("fake.png", b"fake")}).status_code, 415)
