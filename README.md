@@ -69,7 +69,8 @@ flowchart TD
 │   ├── vit_common.py             # Shared FashionSigLIP 5-view + foreground-patch ONNX extractor
 │   ├── late_vit.py               # "Late ViT Fusion" loader
 │   └── intermediate_vit.py       # "Intermediate ViT Fusion" 3-seed KV-cached ensemble loader
-├── onnx_models/                  # 8 exported ONNX artifacts (642.8 MB total)
+├── onnx_models/                  # 9 exported ONNX artifacts (652.9 MB total)
+├── notebooks/                    # Training & evaluation notebooks (ViT-GPT2 & CNN-LSTM)
 ├── scripts/
 │   └── export_onnx.py            # PyTorch -> ONNX exporter + INT8 quantization + parity checks
 ├── frontend/                     # React 19 + Vite source (components, styles, API client)
@@ -267,9 +268,8 @@ uv run --locked python -m unittest discover -s tests -v
 
 ## ⚠️ Known Limitations
 
-- **ViT catalog metadata encoding**: `data/config.json` stores `CAT_COLS` and `CAT_CARDS`, not string-to-ID vocabularies (`cat_vocabs`). Without an optional `data/cat_vocabs.json`, ViT metadata fields default to ID `0` (`"Unknown"`). If `data/cat_vocabs.json` is added, `caption_models/vit_common.py` loads it automatically.
-- **Visual XAI interpretation**: ViT models return **FashionSigLIP 14×14 Patch Cosine Saliency** and CNN models return **ResNet-50 3×3 Occlusion Sensitivity** (`explanation` JPEG data URL, zero PyTorch/autograd). Saliency maps highlight spatial focus regions on the garment rather than causal proof of individual caption words.
-- **FastAPI Cloud weight budget**: The 642.8 MB ONNX bundle is stored in GCS (`gs://devpostagent-hemline-models`) and mounted via Cloud Storage FUSE on Google Cloud Run (`4 GiB` RAM); `.fastapicloudignore` keeps FastAPI Cloud lean for the UI + API demo.
+- **Visual XAI interpretation**: ViT models return **FashionSigLIP 14×14 Patch Cosine Saliency** (plus causal 4-quadrant tile drop in Deep XAI) and CNN models return **ResNet-50 Occlusion Sensitivity** (`explanation` JPEG data URL, zero PyTorch/autograd). Saliency maps highlight spatial focus regions on the garment rather than causal proof of individual caption words.
+- **FastAPI Cloud weight budget**: The 652.9 MB ONNX bundle + `data/cat_vocabs.json` are stored in GCS (`gs://devpostagent-hemline-models`) and mounted via Cloud Storage FUSE on Google Cloud Run (`4 GiB` RAM); `.fastapicloudignore` keeps FastAPI Cloud lean for the UI + API demo.
 
 ## 🛠️ Troubleshooting
 

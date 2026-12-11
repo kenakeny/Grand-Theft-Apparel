@@ -17,6 +17,7 @@ data/
 iot-vit-audit-work/
 diagrams/
 docs/
+notebooks/
 tests/
 scripts/
 compose.yaml

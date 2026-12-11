@@ -5,6 +5,7 @@ compose.yaml
 .dockerignore
 .gcloudignore
 docs/
+notebooks/
 iot-vit-audit-work/
 .virtual_documents/
 fashion-cnn-phase2/
