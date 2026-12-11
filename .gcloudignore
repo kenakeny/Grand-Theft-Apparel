@@ -1,0 +1,37 @@
+.git/
+.gitignore
+.github/
+.venv/
+.fastapicloud/
+.fastapicloudignore
+.virtual_documents/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+node_modules/
+checkpoints/
+iot-vit-audit-work/
+diagrams/
+docs/
+tests/
+scripts/
+compose.yaml
+*.log
+*.pt
+*.pth
+*.safetensors
+*.ipynb
+*.npy
+
+# Keep only the ViT runtime config and tokenizer from data/
+data/*
+!data/config.json
+!data/tokenizer/
+data/tokenizer/*
+!data/tokenizer/tokenizer.json
+
+# Keep only the CNN runtime vocabulary and settings from fashion-cnn-phase2/
+fashion-cnn-phase2/*
+!fashion-cnn-phase2/vocabulary.json
+!fashion-cnn-phase2/caption_settings.json

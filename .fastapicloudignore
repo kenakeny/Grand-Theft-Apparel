@@ -3,6 +3,7 @@ tests/
 Dockerfile
 compose.yaml
 .dockerignore
+.gcloudignore
 docs/
 iot-vit-audit-work/
 .virtual_documents/
