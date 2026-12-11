@@ -223,6 +223,8 @@ __marimo__/
 .streamlit/secrets.toml
 
 # Hemline local artifacts
+node_modules/
+static/studio.bundle.js
 .venv/
 __pycache__/
 .env

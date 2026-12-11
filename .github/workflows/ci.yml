@@ -20,14 +20,14 @@ jobs:
           version: "0.11.19"
           enable-cache: true
       - run: uv run --locked python -m unittest discover -s tests -v
-      - run: node --check static/studio.js
       - name: Build and smoke-test container
         run: |
           docker build -t hemline:ci .
           docker run --rm -d --name hemline-ci -p 127.0.0.1:8000:8000 hemline:ci
           trap 'docker logs hemline-ci; docker stop hemline-ci' EXIT
           curl --retry 15 --retry-all-errors --retry-delay 1 --max-time 3 -fsS http://127.0.0.1:8000/healthz
-          curl -fsS http://127.0.0.1:8000/ | grep -F 'alt="Vice Vogue"'
+          curl -fsS http://127.0.0.1:8000/ | grep -F 'id="root"'
+          curl -fsS http://127.0.0.1:8000/static/studio.bundle.js -o /dev/null
           curl -fsS http://127.0.0.1:8000/static/sample.jpg -o /dev/null
       - name: Save verified image
         if: github.event_name == 'push'
@@ -71,6 +71,12 @@ jobs:
     concurrency: fastapi-cloud
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e
         with:
           version: "0.11.19"

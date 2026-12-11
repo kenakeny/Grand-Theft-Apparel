@@ -7,3 +7,8 @@ docs/
 iot-vit-audit-work/
 .virtual_documents/
 fashion-cnn-phase2/
+checkpoints/
+frontend/
+package.json
+package-lock.json
+!static/studio.bundle.js

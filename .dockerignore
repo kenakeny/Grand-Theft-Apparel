@@ -1,6 +1,11 @@
 **
 !pyproject.toml
 !uv.lock
+!package.json
+!package-lock.json
+!frontend/
+!frontend/**
 !app.py
 !static/
 !static/**
+static/studio.bundle.js

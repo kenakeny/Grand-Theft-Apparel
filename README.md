@@ -6,7 +6,7 @@
 
 Drop in a product photo, add whatever catalog details you have, and generate a caption you can put back in the catalog.
 
-**FastAPI · FashionSigLIP adapters · Docker · GitHub Actions**
+**React · FastAPI · FashionSigLIP adapters · Docker · GitHub Actions**
 
 [Try the live demo](https://grand-theft-apparel.fastapicloud.dev/) · [Run it](#run-it) · [Workbench](#workbench) · [API](#api) · [Connect a model](#connect-a-model) · [Deploy](#deploy)
 
@@ -26,9 +26,11 @@ docker compose up --build
 
 Open the [studio](http://127.0.0.1:8000/) or try the endpoints in [Swagger](http://127.0.0.1:8000/docs).
 
-For Python development with uv and the locked Python 3.12 environment:
+For local development with Node 22 and uv:
 
 ```sh
+npm ci
+npm run build
 uv run --locked python -m uvicorn app:app --reload
 uv run --locked python -m unittest discover -s tests -v
 ```
@@ -90,9 +92,11 @@ For local Python, put the adapter on `PYTHONPATH` and install its dependencies i
 ## Deploy
 
 ```sh
+npm ci
+npm run build
 uv run --locked --no-dev --group cloud fastapi deploy
 ```
 
-FastAPI Cloud uses the `app:app` entry point and the same `uv.lock` as CI and Docker. The initial deployment runs in sample mode. For hosted inference, ship the adapter code and dependencies, load the model artifacts from private storage, and set model configuration in Cloud environment variables.
+FastAPI serves the compiled React bundle from `static/`. FastAPI Cloud uploads that bundle and uses the `app:app` entry point and the same `uv.lock` as CI and Docker. The initial deployment runs in sample mode. For hosted inference, ship the adapter code and dependencies, load the model artifacts from private storage, and set model configuration in Cloud environment variables.
 
-GitHub Actions tests the API, checks the browser script, and smoke-tests the Docker image. Successful pushes to `main` and version tags publish to GHCR. To deploy from GitHub, configure `FASTAPI_CLOUD_TOKEN` and `FASTAPI_CLOUD_APP_ID` in the `fastapi-cloud` environment, then run **Test and publish container** manually on `main`. [FastAPI Cloud deploy tokens](https://fastapicloud.com/docs/advanced-features/deploy-tokens/)
+GitHub Actions tests the API, builds React inside Docker, and smoke-tests the image. Successful pushes to `main` and version tags publish to GHCR. To deploy from GitHub, configure `FASTAPI_CLOUD_TOKEN` and `FASTAPI_CLOUD_APP_ID` in the `fastapi-cloud` environment, then run **Test and publish container** manually on `main`. [FastAPI Cloud deploy tokens](https://fastapicloud.com/docs/advanced-features/deploy-tokens/)

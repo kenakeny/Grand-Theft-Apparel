@@ -1,4 +1,11 @@
 FROM ghcr.io/astral-sh/uv:0.11.19 AS uv
+FROM node:22-slim AS frontend
+WORKDIR /build
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY frontend/ frontend/
+RUN npm run build
+
 FROM python:3.12-slim AS dependencies
 COPY --from=uv /uv /bin/uv
 WORKDIR /build
@@ -12,6 +19,7 @@ WORKDIR /app
 RUN --mount=type=bind,from=dependencies,source=/runtime.txt,target=/runtime.txt pip install --no-cache-dir -r /runtime.txt
 COPY app.py .
 COPY static/ static/
+COPY --from=frontend /build/static/studio.bundle.js static/
 
 USER 10001:10001
 EXPOSE 8000
